@@ -1,0 +1,1027 @@
+{
+  "records": {
+    "users": [
+      {
+        "id": 1,
+        "code": "USR0001",
+        "name": "System Admin",
+        "username": "admin_01",
+        "phone": "13800138000",
+        "email": "admin@example.com",
+        "orgName": "总部",
+        "roleNames": [
+          "超级管理员"
+        ],
+        "status": 1,
+        "bizStatus": "approved",
+        "deleteFlag": 0,
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z"
+      }
+    ],
+    "organizations": [],
+    "roles": [],
+    "permissions": [],
+    "enterprise-dict": [],
+    "material-categories": [],
+    "material-master": [],
+    "material-supplier-catalog": [],
+    "warehouse-archives": [],
+    "base-dictionaries": [],
+    "inventory-opening": [],
+    "accounting-periods": [],
+    "document-number-rules": [],
+    "purchase-orders": [],
+    "requisitions": [],
+    "stock-in-orders": [],
+    "stock-out-orders": [],
+    "stock-check-orders": [],
+    "return-orders": [],
+    "loss-orders": [],
+    "overflow-orders": [],
+    "warehouse-operations": [],
+    "stock-warning-records": [],
+    "report-center": []
+  },
+  "templates": {
+    "users": [
+      {
+        "id": 1,
+        "templateName": "用户管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "organizations": [
+      {
+        "id": 1,
+        "templateName": "组织管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "roles": [
+      {
+        "id": 1,
+        "templateName": "角色管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "permissions": [
+      {
+        "id": 1,
+        "templateName": "权限管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "enterprise-dict": [
+      {
+        "id": 1,
+        "templateName": "供应商/生产厂商字典默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "material-categories": [
+      {
+        "id": 1,
+        "templateName": "物资分类字典默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "material-master": [
+      {
+        "id": 1,
+        "templateName": "物资档案字典默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "material-supplier-catalog": [
+      {
+        "id": 1,
+        "templateName": "物资供货目录字典默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "warehouse-archives": [
+      {
+        "id": 1,
+        "templateName": "库房档案字典默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "base-dictionaries": [
+      {
+        "id": 1,
+        "templateName": "基础字典管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "inventory-opening": [
+      {
+        "id": 1,
+        "templateName": "库存期初维护默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "accounting-periods": [
+      {
+        "id": 1,
+        "templateName": "会计期间维护默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "document-number-rules": [
+      {
+        "id": 1,
+        "templateName": "业务单据号规则默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "purchase-orders": [
+      {
+        "id": 1,
+        "templateName": "采购订单全流程默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "requisitions": [
+      {
+        "id": 1,
+        "templateName": "科室物资申请管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "stock-in-orders": [
+      {
+        "id": 1,
+        "templateName": "一级库入库管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "stock-out-orders": [
+      {
+        "id": 1,
+        "templateName": "一级库出库管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "stock-check-orders": [
+      {
+        "id": 1,
+        "templateName": "一级库库存月结盘点默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "return-orders": [
+      {
+        "id": 1,
+        "templateName": "一级库物资退货管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "loss-orders": [
+      {
+        "id": 1,
+        "templateName": "一级库报损管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "overflow-orders": [
+      {
+        "id": 1,
+        "templateName": "一级库报溢管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "warehouse-operations": [
+      {
+        "id": 1,
+        "templateName": "库房管理(月结/预警)默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "stock-warning-records": [
+      {
+        "id": 1,
+        "templateName": "库存预警记录默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ],
+    "report-center": [
+      {
+        "id": 1,
+        "templateName": "报表管理默认模板",
+        "isDefault": 1,
+        "content": {
+          "sections": [
+            "header",
+            "table",
+            "footer"
+          ]
+        },
+        "createUser": "system",
+        "createTime": "2026-04-09T06:24:30.771Z",
+        "updateTime": "2026-04-09T06:24:30.771Z",
+        "deleteFlag": 0
+      }
+    ]
+  },
+  "workflows": {
+    "users": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "organizations": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "roles": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "permissions": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "enterprise-dict": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "material-categories": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "material-master": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "material-supplier-catalog": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "warehouse-archives": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "base-dictionaries": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "inventory-opening": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "accounting-periods": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "document-number-rules": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "purchase-orders": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "requisitions": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "部门负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:26:33.386Z"
+    },
+    "stock-in-orders": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "stock-out-orders": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "stock-check-orders": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "return-orders": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "loss-orders": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "overflow-orders": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "warehouse-operations": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "stock-warning-records": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    },
+    "report-center": {
+      "approvalNodes": [
+        {
+          "order": 1,
+          "role": "提交人"
+        },
+        {
+          "order": 2,
+          "role": "库房负责人"
+        },
+        {
+          "order": 3,
+          "role": "管理员"
+        }
+      ],
+      "enabled": 1,
+      "updateTime": "2026-04-09T06:24:30.771Z"
+    }
+  },
+  "reportLogs": [
+    {
+      "id": 1,
+      "action": "query",
+      "reportType": "inventory-current",
+      "detail": {
+        "filters": {
+          "startDate": "2026-03-01",
+          "endDate": "2026-03-31",
+          "warehouse": "",
+          "material": ""
+        },
+        "operator": "admin"
+      },
+      "operateTime": "2026-04-09T06:24:41.233Z",
+      "operateUser": "admin"
+    },
+    {
+      "id": 2,
+      "action": "export",
+      "reportType": "inventory-current",
+      "detail": {
+        "format": "excel",
+        "operator": "admin",
+        "filters": {
+          "startDate": "2026-03-01",
+          "endDate": "2026-03-31",
+          "warehouse": "",
+          "material": ""
+        }
+      },
+      "operateTime": "2026-04-09T06:24:44.439Z",
+      "operateUser": "admin"
+    },
+    {
+      "id": 3,
+      "action": "query",
+      "reportType": "inventory-current",
+      "detail": {
+        "filters": {
+          "startDate": "2026-03-01",
+          "endDate": "2026-03-31",
+          "warehouse": "",
+          "material": ""
+        },
+        "operator": "admin"
+      },
+      "operateTime": "2026-04-09T06:31:06.862Z",
+      "operateUser": "admin"
+    },
+    {
+      "id": 4,
+      "action": "query",
+      "reportType": "inventory-current",
+      "detail": {
+        "filters": {
+          "startDate": "2026-02-25",
+          "endDate": "2026-03-19",
+          "warehouse": "",
+          "material": ""
+        },
+        "operator": "admin"
+      },
+      "operateTime": "2026-04-09T06:33:52.039Z",
+      "operateUser": "admin"
+    },
+    {
+      "id": 5,
+      "action": "export",
+      "reportType": "inventory-current",
+      "detail": {
+        "format": "excel",
+        "operator": "admin",
+        "filters": {
+          "startDate": "2026-02-25",
+          "endDate": "2026-03-19",
+          "warehouse": "",
+          "material": ""
+        }
+      },
+      "operateTime": "2026-04-09T06:34:19.214Z",
+      "operateUser": "admin"
+    },
+    {
+      "id": 6,
+      "action": "export",
+      "reportType": "inventory-current",
+      "detail": {
+        "format": "excel",
+        "operator": "admin",
+        "filters": {
+          "startDate": "2026-02-25",
+          "endDate": "2026-03-19",
+          "warehouse": "",
+          "material": ""
+        }
+      },
+      "operateTime": "2026-04-09T06:34:27.649Z",
+      "operateUser": "admin"
+    }
+  ],
+  "reportPreferences": {
+    "admin::inventory-current": {
+      "reportType": "inventory-current",
+      "filters": {
+        "startDate": "2026-02-25",
+        "endDate": "2026-03-19",
+        "warehouse": "",
+        "material": ""
+      },
+      "updateTime": "2026-04-09T06:33:52.039Z"
+    }
+  }
+}

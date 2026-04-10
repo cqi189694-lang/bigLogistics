@@ -1,0 +1,184 @@
+import { Sequelize } from "sequelize";
+import { env } from "../config/env.js";
+import defineSysOrg from "./SysOrg.js";
+import defineSysUser from "./SysUser.js";
+import defineSysRole from "./SysRole.js";
+import defineSysPermission from "./SysPermission.js";
+import defineSysUserRole from "./SysUserRole.js";
+import defineSysRolePerm from "./SysRolePerm.js";
+import defineSysOperationLog from "./SysOperationLog.js";
+import defineEnterpriseArchive from "./EnterpriseArchive.js";
+import defineMaterialCategory from "./MaterialCategory.js";
+import defineMaterialArchive from "./MaterialArchive.js";
+import defineMaterialSupplierCatalog from "./MaterialSupplierCatalog.js";
+import defineFirstWarehouseArchive from "./FirstWarehouseArchive.js";
+import defineBaseDictionary from "./BaseDictionary.js";
+import defineInventoryOpening from "./InventoryOpening.js";
+import defineAccountingPeriod from "./AccountingPeriod.js";
+import defineDocumentNumberRule from "./DocumentNumberRule.js";
+import defineProcurementOrder from "./ProcurementOrder.js";
+import defineProcurementOrderDetail from "./ProcurementOrderDetail.js";
+import defineProcurementApproval from "./ProcurementApproval.js";
+import defineProcurementPrintTemplate from "./ProcurementPrintTemplate.js";
+import defineDepartmentMaterialApply from "./DepartmentMaterialApply.js";
+import defineDepartmentMaterialApplyDetail from "./DepartmentMaterialApplyDetail.js";
+import defineDepartmentApplyApproval from "./DepartmentApplyApproval.js";
+import defineDepartmentApplyPrintTemplate from "./DepartmentApplyPrintTemplate.js";
+import defineFirstWarehouseInbound from "./FirstWarehouseInbound.js";
+import defineFirstWarehouseInboundDetail from "./FirstWarehouseInboundDetail.js";
+import defineFirstWarehouseInboundApproval from "./FirstWarehouseInboundApproval.js";
+import defineFirstWarehouseInboundPrintTemplate from "./FirstWarehouseInboundPrintTemplate.js";
+import defineInventoryChangeLog from "./InventoryChangeLog.js";
+import defineFirstWarehouseOutbound from "./FirstWarehouseOutbound.js";
+import defineFirstWarehouseOutboundDetail from "./FirstWarehouseOutboundDetail.js";
+import defineFirstWarehouseOutboundApproval from "./FirstWarehouseOutboundApproval.js";
+import defineFirstWarehouseOutboundPrintTemplate from "./FirstWarehouseOutboundPrintTemplate.js";
+import defineFirstWarehouseCheckMain from "./FirstWarehouseCheckMain.js";
+import defineFirstWarehouseCheckDetail from "./FirstWarehouseCheckDetail.js";
+import defineFirstWarehouseCheckApproval from "./FirstWarehouseCheckApproval.js";
+import defineFirstWarehouseCheckPrintTemplate from "./FirstWarehouseCheckPrintTemplate.js";
+import defineFirstWarehouseReturnMain from "./FirstWarehouseReturnMain.js";
+import defineFirstWarehouseReturnDetail from "./FirstWarehouseReturnDetail.js";
+import defineFirstWarehouseReturnApproval from "./FirstWarehouseReturnApproval.js";
+import defineFirstWarehouseReturnPrintTemplate from "./FirstWarehouseReturnPrintTemplate.js";
+import defineFirstWarehouseReturnInboundRel from "./FirstWarehouseReturnInboundRel.js";
+import defineFirstWarehouseLossMain from "./FirstWarehouseLossMain.js";
+import defineFirstWarehouseLossDetail from "./FirstWarehouseLossDetail.js";
+import defineFirstWarehouseLossApproval from "./FirstWarehouseLossApproval.js";
+import defineFirstWarehouseLossPrintTemplate from "./FirstWarehouseLossPrintTemplate.js";
+import defineFirstWarehouseLossApprovalConfig from "./FirstWarehouseLossApprovalConfig.js";
+import defineFirstWarehouseOverplusMain from "./FirstWarehouseOverplusMain.js";
+import defineFirstWarehouseOverplusDetail from "./FirstWarehouseOverplusDetail.js";
+import defineFirstWarehouseOverplusApproval from "./FirstWarehouseOverplusApproval.js";
+import defineFirstWarehouseOverplusPrintTemplate from "./FirstWarehouseOverplusPrintTemplate.js";
+import defineFirstWarehouseOverplusApprovalConfig from "./FirstWarehouseOverplusApprovalConfig.js";
+import defineWarehouseMonthlyRecord from "./WarehouseMonthlyRecord.js";
+import defineStockWarningConfig from "./StockWarningConfig.js";
+import defineStockWarningRecord from "./StockWarningRecord.js";
+import defineWarehouseCheckReport from "./WarehouseCheckReport.js";
+import defineReportPrintTemplate from "./ReportPrintTemplate.js";
+import defineReportOperationLog from "./ReportOperationLog.js";
+import defineReportQueryPreference from "./ReportQueryPreference.js";
+import defineAppWorkflowNode from "./AppWorkflowNode.js";
+import defineAppModuleTemplate from "./AppModuleTemplate.js";
+import defineAppOrderTimeline from "./AppOrderTimeline.js";
+import defineAppOrderRouteResult from "./AppOrderRouteResult.js";
+import defineAppModuleRecord from "./AppModuleRecord.js";
+
+export const sequelize = new Sequelize(env.database.name, env.database.user, env.database.password, {
+  host: env.database.host,
+  port: env.database.port,
+  dialect: env.database.dialect,
+  logging: env.database.logging ? console.log : false,
+  define: { freezeTableName: true, timestamps: false },
+});
+
+export function initModels() {
+  const models = {};
+  models.SysOrg = defineSysOrg(sequelize);//创建了一张Org表
+  models.SysUser = defineSysUser(sequelize);
+  models.SysRole = defineSysRole(sequelize);
+  models.SysPermission = defineSysPermission(sequelize);
+  models.SysUserRole = defineSysUserRole(sequelize);
+  models.SysRolePerm = defineSysRolePerm(sequelize);
+  models.SysOperationLog = defineSysOperationLog(sequelize);
+  models.EnterpriseArchive = defineEnterpriseArchive(sequelize);
+  models.MaterialCategory = defineMaterialCategory(sequelize);
+  models.MaterialArchive = defineMaterialArchive(sequelize);
+  models.MaterialSupplierCatalog = defineMaterialSupplierCatalog(sequelize);
+  models.FirstWarehouseArchive = defineFirstWarehouseArchive(sequelize);
+  models.BaseDictionary = defineBaseDictionary(sequelize);
+  models.InventoryOpening = defineInventoryOpening(sequelize);
+  models.AccountingPeriod = defineAccountingPeriod(sequelize);
+  models.DocumentNumberRule = defineDocumentNumberRule(sequelize);
+  models.ProcurementOrder = defineProcurementOrder(sequelize);
+  models.ProcurementOrderDetail = defineProcurementOrderDetail(sequelize);
+  models.ProcurementApproval = defineProcurementApproval(sequelize);
+  models.ProcurementPrintTemplate = defineProcurementPrintTemplate(sequelize);
+  models.DepartmentMaterialApply = defineDepartmentMaterialApply(sequelize);
+  models.DepartmentMaterialApplyDetail = defineDepartmentMaterialApplyDetail(sequelize);
+  models.DepartmentApplyApproval = defineDepartmentApplyApproval(sequelize);
+  models.DepartmentApplyPrintTemplate = defineDepartmentApplyPrintTemplate(sequelize);
+  models.FirstWarehouseInbound = defineFirstWarehouseInbound(sequelize);
+  models.FirstWarehouseInboundDetail = defineFirstWarehouseInboundDetail(sequelize);
+  models.FirstWarehouseInboundApproval = defineFirstWarehouseInboundApproval(sequelize);
+  models.FirstWarehouseInboundPrintTemplate = defineFirstWarehouseInboundPrintTemplate(sequelize);
+  models.InventoryChangeLog = defineInventoryChangeLog(sequelize);
+  models.FirstWarehouseOutbound = defineFirstWarehouseOutbound(sequelize);
+  models.FirstWarehouseOutboundDetail = defineFirstWarehouseOutboundDetail(sequelize);
+  models.FirstWarehouseOutboundApproval = defineFirstWarehouseOutboundApproval(sequelize);
+  models.FirstWarehouseOutboundPrintTemplate = defineFirstWarehouseOutboundPrintTemplate(sequelize);
+  models.FirstWarehouseCheckMain = defineFirstWarehouseCheckMain(sequelize);
+  models.FirstWarehouseCheckDetail = defineFirstWarehouseCheckDetail(sequelize);
+  models.FirstWarehouseCheckApproval = defineFirstWarehouseCheckApproval(sequelize);
+  models.FirstWarehouseCheckPrintTemplate = defineFirstWarehouseCheckPrintTemplate(sequelize);
+  models.FirstWarehouseReturnMain = defineFirstWarehouseReturnMain(sequelize);
+  models.FirstWarehouseReturnDetail = defineFirstWarehouseReturnDetail(sequelize);
+  models.FirstWarehouseReturnApproval = defineFirstWarehouseReturnApproval(sequelize);
+  models.FirstWarehouseReturnPrintTemplate = defineFirstWarehouseReturnPrintTemplate(sequelize);
+  models.FirstWarehouseReturnInboundRel = defineFirstWarehouseReturnInboundRel(sequelize);
+  models.FirstWarehouseLossMain = defineFirstWarehouseLossMain(sequelize);
+  models.FirstWarehouseLossDetail = defineFirstWarehouseLossDetail(sequelize);
+  models.FirstWarehouseLossApproval = defineFirstWarehouseLossApproval(sequelize);
+  models.FirstWarehouseLossPrintTemplate = defineFirstWarehouseLossPrintTemplate(sequelize);
+  models.FirstWarehouseLossApprovalConfig = defineFirstWarehouseLossApprovalConfig(sequelize);
+  models.FirstWarehouseOverplusMain = defineFirstWarehouseOverplusMain(sequelize);
+  models.FirstWarehouseOverplusDetail = defineFirstWarehouseOverplusDetail(sequelize);
+  models.FirstWarehouseOverplusApproval = defineFirstWarehouseOverplusApproval(sequelize);
+  models.FirstWarehouseOverplusPrintTemplate = defineFirstWarehouseOverplusPrintTemplate(sequelize);
+  models.FirstWarehouseOverplusApprovalConfig = defineFirstWarehouseOverplusApprovalConfig(sequelize);
+  models.WarehouseMonthlyRecord = defineWarehouseMonthlyRecord(sequelize);
+  models.StockWarningConfig = defineStockWarningConfig(sequelize);
+  models.StockWarningRecord = defineStockWarningRecord(sequelize);
+  models.WarehouseCheckReport = defineWarehouseCheckReport(sequelize);
+  models.ReportPrintTemplate = defineReportPrintTemplate(sequelize);
+  models.ReportOperationLog = defineReportOperationLog(sequelize);
+  models.ReportQueryPreference = defineReportQueryPreference(sequelize);
+  models.AppWorkflowNode = defineAppWorkflowNode(sequelize);
+  models.AppModuleTemplate = defineAppModuleTemplate(sequelize);
+  models.AppOrderTimeline = defineAppOrderTimeline(sequelize);
+  models.AppOrderRouteResult = defineAppOrderRouteResult(sequelize);
+  models.AppModuleRecord = defineAppModuleRecord(sequelize);
+  return models;
+}
+
+export function applyAssociations(models) {
+  models.SysUser.belongsTo(models.SysOrg, { foreignKey: "org_id", as: "org" });
+  models.SysOrg.belongsTo(models.SysOrg, { foreignKey: "parent_id", as: "parent" });
+  models.SysOrg.belongsTo(models.SysUser, { foreignKey: "leader_id", as: "leader" });
+  models.SysUserRole.belongsTo(models.SysUser, { foreignKey: "user_id", as: "user" });
+  models.SysUserRole.belongsTo(models.SysRole, { foreignKey: "role_id", as: "role" });
+  models.SysRolePerm.belongsTo(models.SysRole, { foreignKey: "role_id", as: "role" });
+  models.SysRolePerm.belongsTo(models.SysPermission, { foreignKey: "perm_id", as: "permission" });
+  models.MaterialCategory.belongsTo(models.MaterialCategory, { foreignKey: "parent_id", as: "parent" });
+  models.MaterialArchive.belongsTo(models.MaterialCategory, { foreignKey: "category_id", as: "category" });
+  models.FirstWarehouseArchive.belongsTo(models.SysUser, { foreignKey: "manager_user_id", as: "manager" });
+  models.ProcurementOrderDetail.belongsTo(models.ProcurementOrder, { foreignKey: "order_id", as: "order" });
+  models.ProcurementApproval.belongsTo(models.ProcurementOrder, { foreignKey: "order_id", as: "order" });
+  models.DepartmentMaterialApplyDetail.belongsTo(models.DepartmentMaterialApply, { foreignKey: "apply_id", as: "apply" });
+  models.DepartmentApplyApproval.belongsTo(models.DepartmentMaterialApply, { foreignKey: "apply_id", as: "apply" });
+  models.FirstWarehouseInboundDetail.belongsTo(models.FirstWarehouseInbound, { foreignKey: "inbound_id", as: "inbound" });
+  models.FirstWarehouseInboundApproval.belongsTo(models.FirstWarehouseInbound, { foreignKey: "inbound_id", as: "inbound" });
+  models.FirstWarehouseOutboundDetail.belongsTo(models.FirstWarehouseOutbound, { foreignKey: "outbound_id", as: "outbound" });
+  models.FirstWarehouseOutboundApproval.belongsTo(models.FirstWarehouseOutbound, { foreignKey: "outbound_id", as: "outbound" });
+  models.FirstWarehouseCheckDetail.belongsTo(models.FirstWarehouseCheckMain, { foreignKey: "check_id", as: "check" });
+  models.FirstWarehouseCheckApproval.belongsTo(models.FirstWarehouseCheckMain, { foreignKey: "check_id", as: "check" });
+  models.FirstWarehouseReturnDetail.belongsTo(models.FirstWarehouseReturnMain, { foreignKey: "return_id", as: "returnMain" });
+  models.FirstWarehouseReturnApproval.belongsTo(models.FirstWarehouseReturnMain, { foreignKey: "return_id", as: "returnMain" });
+  models.FirstWarehouseReturnInboundRel.belongsTo(models.FirstWarehouseReturnMain, { foreignKey: "return_id", as: "returnMain" });
+  models.FirstWarehouseReturnInboundRel.belongsTo(models.FirstWarehouseInbound, { foreignKey: "inbound_no", targetKey: "inbound_no", as: "inbound" });
+  models.FirstWarehouseLossDetail.belongsTo(models.FirstWarehouseLossMain, { foreignKey: "loss_id", as: "lossMain" });
+  models.FirstWarehouseLossApproval.belongsTo(models.FirstWarehouseLossMain, { foreignKey: "loss_id", as: "lossMain" });
+  models.FirstWarehouseOverplusDetail.belongsTo(models.FirstWarehouseOverplusMain, { foreignKey: "overflow_id", as: "overplusMain" });
+  models.FirstWarehouseOverplusApproval.belongsTo(models.FirstWarehouseOverplusMain, { foreignKey: "overflow_id", as: "overplusMain" });
+  models.InventoryChangeLog.belongsTo(models.MaterialArchive, { foreignKey: "material_code", targetKey: "material_code", as: "material" });
+  models.StockWarningConfig.belongsTo(models.MaterialArchive, { foreignKey: "material_code", targetKey: "material_code", as: "material" });
+  models.StockWarningConfig.belongsTo(models.FirstWarehouseArchive, { foreignKey: "warehouse_code", targetKey: "warehouse_code", as: "warehouse" });
+  models.StockWarningRecord.belongsTo(models.StockWarningConfig, { foreignKey: "config_id", as: "config" });
+  models.ReportQueryPreference.belongsTo(models.SysUser, { foreignKey: "user_id", as: "user" });
+}
+
+const models = initModels();//初始化整个数据库表模型，models的健是模型名，values是ORM框架生成用来操作这些表的模型实例
+applyAssociations(models);
+
+export default models;

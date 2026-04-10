@@ -1,0 +1,35 @@
+[
+  {
+    "id": 1,
+    "username": "admin_01",
+    "password": "123456a",
+    "realName": "System Admin",
+    "phone": "13800138000",
+    "email": "admin@example.com",
+    "orgName": "Headquarters",
+    "roleNames": [
+      "SuperAdmin"
+    ],
+    "status": 1,
+    "deleteFlag": 0,
+    "createTime": "2026-04-09T00:00:00.000Z",
+    "updateTime": "2026-04-09T00:00:00.000Z"
+  },
+  {
+    "id": 2,
+    "username": "warehouse1",
+    "password": "123456a",
+    "realName": "Warehouse Lead",
+    "phone": "13900139000",
+    "email": "warehouse@example.com",
+    "orgName": "Central Warehouse",
+    "roleNames": [
+      "WarehouseManager"
+    ],
+    "status": 1,
+    "deleteFlag": 0,
+    "createTime": "2026-04-09T00:00:00.000Z",
+    "updateTime": "2026-04-09T00:00:00.000Z"
+  }
+]
+

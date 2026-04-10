@@ -1,0 +1,300 @@
+{
+  "generatedAt": "2026-04-10T06:16:05.185Z",
+  "tables": [
+    {
+      "tableName": "t_sys_org",
+      "modelName": "SysOrg",
+      "fileName": "SysOrg.js"
+    },
+    {
+      "tableName": "t_sys_user",
+      "modelName": "SysUser",
+      "fileName": "SysUser.js"
+    },
+    {
+      "tableName": "t_sys_role",
+      "modelName": "SysRole",
+      "fileName": "SysRole.js"
+    },
+    {
+      "tableName": "t_sys_permission",
+      "modelName": "SysPermission",
+      "fileName": "SysPermission.js"
+    },
+    {
+      "tableName": "t_sys_user_role",
+      "modelName": "SysUserRole",
+      "fileName": "SysUserRole.js"
+    },
+    {
+      "tableName": "t_sys_role_perm",
+      "modelName": "SysRolePerm",
+      "fileName": "SysRolePerm.js"
+    },
+    {
+      "tableName": "t_sys_operation_log",
+      "modelName": "SysOperationLog",
+      "fileName": "SysOperationLog.js"
+    },
+    {
+      "tableName": "t_enterprise_archive",
+      "modelName": "EnterpriseArchive",
+      "fileName": "EnterpriseArchive.js"
+    },
+    {
+      "tableName": "t_material_category",
+      "modelName": "MaterialCategory",
+      "fileName": "MaterialCategory.js"
+    },
+    {
+      "tableName": "t_material_archive",
+      "modelName": "MaterialArchive",
+      "fileName": "MaterialArchive.js"
+    },
+    {
+      "tableName": "t_material_supplier_catalog",
+      "modelName": "MaterialSupplierCatalog",
+      "fileName": "MaterialSupplierCatalog.js"
+    },
+    {
+      "tableName": "t_first_warehouse_archive",
+      "modelName": "FirstWarehouseArchive",
+      "fileName": "FirstWarehouseArchive.js"
+    },
+    {
+      "tableName": "t_base_dictionary",
+      "modelName": "BaseDictionary",
+      "fileName": "BaseDictionary.js"
+    },
+    {
+      "tableName": "t_inventory_opening",
+      "modelName": "InventoryOpening",
+      "fileName": "InventoryOpening.js"
+    },
+    {
+      "tableName": "t_accounting_period",
+      "modelName": "AccountingPeriod",
+      "fileName": "AccountingPeriod.js"
+    },
+    {
+      "tableName": "t_document_number_rule",
+      "modelName": "DocumentNumberRule",
+      "fileName": "DocumentNumberRule.js"
+    },
+    {
+      "tableName": "t_procurement_order",
+      "modelName": "ProcurementOrder",
+      "fileName": "ProcurementOrder.js"
+    },
+    {
+      "tableName": "t_procurement_order_detail",
+      "modelName": "ProcurementOrderDetail",
+      "fileName": "ProcurementOrderDetail.js"
+    },
+    {
+      "tableName": "t_procurement_approval",
+      "modelName": "ProcurementApproval",
+      "fileName": "ProcurementApproval.js"
+    },
+    {
+      "tableName": "t_procurement_print_template",
+      "modelName": "ProcurementPrintTemplate",
+      "fileName": "ProcurementPrintTemplate.js"
+    },
+    {
+      "tableName": "t_department_material_apply",
+      "modelName": "DepartmentMaterialApply",
+      "fileName": "DepartmentMaterialApply.js"
+    },
+    {
+      "tableName": "t_department_material_apply_detail",
+      "modelName": "DepartmentMaterialApplyDetail",
+      "fileName": "DepartmentMaterialApplyDetail.js"
+    },
+    {
+      "tableName": "t_department_apply_approval",
+      "modelName": "DepartmentApplyApproval",
+      "fileName": "DepartmentApplyApproval.js"
+    },
+    {
+      "tableName": "t_department_apply_print_template",
+      "modelName": "DepartmentApplyPrintTemplate",
+      "fileName": "DepartmentApplyPrintTemplate.js"
+    },
+    {
+      "tableName": "t_first_warehouse_inbound",
+      "modelName": "FirstWarehouseInbound",
+      "fileName": "FirstWarehouseInbound.js"
+    },
+    {
+      "tableName": "t_first_warehouse_inbound_detail",
+      "modelName": "FirstWarehouseInboundDetail",
+      "fileName": "FirstWarehouseInboundDetail.js"
+    },
+    {
+      "tableName": "t_first_warehouse_inbound_approval",
+      "modelName": "FirstWarehouseInboundApproval",
+      "fileName": "FirstWarehouseInboundApproval.js"
+    },
+    {
+      "tableName": "t_first_warehouse_inbound_print_template",
+      "modelName": "FirstWarehouseInboundPrintTemplate",
+      "fileName": "FirstWarehouseInboundPrintTemplate.js"
+    },
+    {
+      "tableName": "t_inventory_change_log",
+      "modelName": "InventoryChangeLog",
+      "fileName": "InventoryChangeLog.js"
+    },
+    {
+      "tableName": "t_first_warehouse_outbound",
+      "modelName": "FirstWarehouseOutbound",
+      "fileName": "FirstWarehouseOutbound.js"
+    },
+    {
+      "tableName": "t_first_warehouse_outbound_detail",
+      "modelName": "FirstWarehouseOutboundDetail",
+      "fileName": "FirstWarehouseOutboundDetail.js"
+    },
+    {
+      "tableName": "t_first_warehouse_outbound_approval",
+      "modelName": "FirstWarehouseOutboundApproval",
+      "fileName": "FirstWarehouseOutboundApproval.js"
+    },
+    {
+      "tableName": "t_first_warehouse_outbound_print_template",
+      "modelName": "FirstWarehouseOutboundPrintTemplate",
+      "fileName": "FirstWarehouseOutboundPrintTemplate.js"
+    },
+    {
+      "tableName": "t_first_warehouse_check_main",
+      "modelName": "FirstWarehouseCheckMain",
+      "fileName": "FirstWarehouseCheckMain.js"
+    },
+    {
+      "tableName": "t_first_warehouse_check_detail",
+      "modelName": "FirstWarehouseCheckDetail",
+      "fileName": "FirstWarehouseCheckDetail.js"
+    },
+    {
+      "tableName": "t_first_warehouse_check_approval",
+      "modelName": "FirstWarehouseCheckApproval",
+      "fileName": "FirstWarehouseCheckApproval.js"
+    },
+    {
+      "tableName": "t_first_warehouse_check_print_template",
+      "modelName": "FirstWarehouseCheckPrintTemplate",
+      "fileName": "FirstWarehouseCheckPrintTemplate.js"
+    },
+    {
+      "tableName": "t_first_warehouse_return_main",
+      "modelName": "FirstWarehouseReturnMain",
+      "fileName": "FirstWarehouseReturnMain.js"
+    },
+    {
+      "tableName": "t_first_warehouse_return_detail",
+      "modelName": "FirstWarehouseReturnDetail",
+      "fileName": "FirstWarehouseReturnDetail.js"
+    },
+    {
+      "tableName": "t_first_warehouse_return_approval",
+      "modelName": "FirstWarehouseReturnApproval",
+      "fileName": "FirstWarehouseReturnApproval.js"
+    },
+    {
+      "tableName": "t_first_warehouse_return_print_template",
+      "modelName": "FirstWarehouseReturnPrintTemplate",
+      "fileName": "FirstWarehouseReturnPrintTemplate.js"
+    },
+    {
+      "tableName": "t_first_warehouse_return_inbound_rel",
+      "modelName": "FirstWarehouseReturnInboundRel",
+      "fileName": "FirstWarehouseReturnInboundRel.js"
+    },
+    {
+      "tableName": "t_first_warehouse_loss_main",
+      "modelName": "FirstWarehouseLossMain",
+      "fileName": "FirstWarehouseLossMain.js"
+    },
+    {
+      "tableName": "t_first_warehouse_loss_detail",
+      "modelName": "FirstWarehouseLossDetail",
+      "fileName": "FirstWarehouseLossDetail.js"
+    },
+    {
+      "tableName": "t_first_warehouse_loss_approval",
+      "modelName": "FirstWarehouseLossApproval",
+      "fileName": "FirstWarehouseLossApproval.js"
+    },
+    {
+      "tableName": "t_first_warehouse_loss_print_template",
+      "modelName": "FirstWarehouseLossPrintTemplate",
+      "fileName": "FirstWarehouseLossPrintTemplate.js"
+    },
+    {
+      "tableName": "t_first_warehouse_loss_approval_config",
+      "modelName": "FirstWarehouseLossApprovalConfig",
+      "fileName": "FirstWarehouseLossApprovalConfig.js"
+    },
+    {
+      "tableName": "t_first_warehouse_overplus_main",
+      "modelName": "FirstWarehouseOverplusMain",
+      "fileName": "FirstWarehouseOverplusMain.js"
+    },
+    {
+      "tableName": "t_first_warehouse_overplus_detail",
+      "modelName": "FirstWarehouseOverplusDetail",
+      "fileName": "FirstWarehouseOverplusDetail.js"
+    },
+    {
+      "tableName": "t_first_warehouse_overplus_approval",
+      "modelName": "FirstWarehouseOverplusApproval",
+      "fileName": "FirstWarehouseOverplusApproval.js"
+    },
+    {
+      "tableName": "t_first_warehouse_overplus_print_template",
+      "modelName": "FirstWarehouseOverplusPrintTemplate",
+      "fileName": "FirstWarehouseOverplusPrintTemplate.js"
+    },
+    {
+      "tableName": "t_first_warehouse_overplus_approval_config",
+      "modelName": "FirstWarehouseOverplusApprovalConfig",
+      "fileName": "FirstWarehouseOverplusApprovalConfig.js"
+    },
+    {
+      "tableName": "t_warehouse_monthly_record",
+      "modelName": "WarehouseMonthlyRecord",
+      "fileName": "WarehouseMonthlyRecord.js"
+    },
+    {
+      "tableName": "t_stock_warning_config",
+      "modelName": "StockWarningConfig",
+      "fileName": "StockWarningConfig.js"
+    },
+    {
+      "tableName": "t_stock_warning_record",
+      "modelName": "StockWarningRecord",
+      "fileName": "StockWarningRecord.js"
+    },
+    {
+      "tableName": "t_warehouse_check_report",
+      "modelName": "WarehouseCheckReport",
+      "fileName": "WarehouseCheckReport.js"
+    },
+    {
+      "tableName": "t_report_print_template",
+      "modelName": "ReportPrintTemplate",
+      "fileName": "ReportPrintTemplate.js"
+    },
+    {
+      "tableName": "t_report_operation_log",
+      "modelName": "ReportOperationLog",
+      "fileName": "ReportOperationLog.js"
+    },
+    {
+      "tableName": "t_report_query_preference",
+      "modelName": "ReportQueryPreference",
+      "fileName": "ReportQueryPreference.js"
+    }
+  ]
+}

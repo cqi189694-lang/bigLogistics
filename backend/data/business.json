@@ -1,0 +1,132 @@
+{
+  "materials": [
+    {
+      "code": "MAT-001",
+      "name": "Gloves",
+      "specification": "Medium",
+      "unit": "box",
+      "price": 12.5,
+      "enabled": 1,
+      "stockQty": 120,
+      "stockAmount": 1500,
+      "isStocked": 1,
+      "category": "consumable"
+    },
+    {
+      "code": "MAT-002",
+      "name": "Medical Mask",
+      "specification": "50 pcs/box",
+      "unit": "box",
+      "price": 18,
+      "enabled": 1,
+      "stockQty": 45,
+      "stockAmount": 810,
+      "isStocked": 1,
+      "category": "consumable"
+    },
+    {
+      "code": "MAT-003",
+      "name": "Alcohol",
+      "specification": "500ml",
+      "unit": "bottle",
+      "price": 8.8,
+      "enabled": 1,
+      "stockQty": 0,
+      "stockAmount": 0,
+      "isStocked": 0,
+      "category": "liquid"
+    }
+  ],
+  "suppliers": [
+    {
+      "code": "SUP-001",
+      "name": "East Medical Supply",
+      "contactInfo": "021-60000001",
+      "enabled": 1
+    },
+    {
+      "code": "SUP-002",
+      "name": "Hospital Consumables Center",
+      "contactInfo": "021-60000002",
+      "enabled": 1
+    }
+  ],
+  "warehouses": [
+    {
+      "code": "WH-001",
+      "name": "Level-1 Main Warehouse",
+      "manager": "admin_01",
+      "status": "normal",
+      "monthlyState": "unclosed",
+      "lastMonthlyTime": "",
+      "sealUntil": "",
+      "enabled": 1
+    }
+  ],
+  "workflows": {
+    "purchase": [
+      { "node": 1, "name": "Department Review", "approvers": ["manager_1"], "mode": "serial" },
+      { "node": 2, "name": "Admin Review", "approvers": ["admin_01"], "mode": "serial" }
+    ],
+    "requisition": [
+      { "node": 1, "name": "Department Review", "approvers": ["manager_1"], "mode": "serial" },
+      { "node": 2, "name": "Warehouse Review", "approvers": ["admin_01"], "mode": "serial" }
+    ],
+    "stockIn": [
+      { "node": 1, "name": "Warehouse Review", "approvers": ["manager_1"], "mode": "serial" },
+      { "node": 2, "name": "Admin Review", "approvers": ["admin_01"], "mode": "serial" }
+    ],
+    "stockOut": [
+      { "node": 1, "name": "Warehouse Review", "approvers": ["manager_1"], "mode": "serial" },
+      { "node": 2, "name": "Admin Review", "approvers": ["admin_01"], "mode": "serial" }
+    ],
+    "stockCheck": [
+      { "node": 1, "name": "Warehouse Review", "approvers": ["manager_1"], "mode": "serial" },
+      { "node": 2, "name": "Finance Review", "approvers": ["admin_01"], "mode": "serial" }
+    ],
+    "returnOrder": [
+      { "node": 1, "name": "Warehouse Review", "approvers": ["manager_1"], "mode": "serial" },
+      { "node": 2, "name": "Admin Review", "approvers": ["admin_01"], "mode": "serial" }
+    ],
+    "lossOrder": [
+      { "node": 1, "name": "Warehouse Review", "approvers": ["manager_1"], "mode": "serial" },
+      { "node": 2, "name": "Admin Review", "approvers": ["admin_01"], "mode": "serial" }
+    ],
+    "overflowOrder": [
+      { "node": 1, "name": "Warehouse Review", "approvers": ["manager_1"], "mode": "serial" },
+      { "node": 2, "name": "Admin Review", "approvers": ["admin_01"], "mode": "serial" }
+    ]
+  },
+  "purchaseOrders": [],
+  "purchaseApprovals": [],
+  "requisitions": [],
+  "requisitionApprovals": [],
+  "stockIns": [],
+  "stockInApprovals": [],
+  "stockOuts": [],
+  "stockOutApprovals": [],
+  "stockChecks": [],
+  "stockCheckApprovals": [],
+  "returnOrders": [],
+  "returnApprovals": [],
+  "lossOrders": [],
+  "lossApprovals": [],
+  "overflowOrders": [],
+  "overflowApprovals": [],
+  "inventoryChangeLogs": [],
+  "monthlyRecords": [],
+  "warningConfigs": [],
+  "warningRecords": [],
+  "checkReports": [],
+  "templates": {
+    "purchase": [],
+    "requisition": [],
+    "stockIn": [],
+    "stockOut": [],
+    "stockCheck": [],
+    "returnOrder": [],
+    "lossOrder": [],
+    "overflowOrder": []
+  },
+  "logs": []
+}

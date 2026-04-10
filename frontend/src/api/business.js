@@ -1,0 +1,97 @@
+import http from "./http";
+
+export function fetchBusinessOverview() {
+  return http.get("/business/overview");
+}
+
+export function fetchBusinessOrders(moduleKey, params = {}) {
+  return http.get(`/business/${moduleKey}`, { params });
+}
+
+export function fetchBusinessOrderDetail(moduleKey, id) {
+  return http.get(`/business/${moduleKey}/${id}`);
+}
+
+export function fetchBusinessWorkflow(moduleKey) {
+  return http.get(`/business/${moduleKey}/workflow`);
+}
+
+export function saveBusinessWorkflow(moduleKey, workflow) {
+  return http.put(`/business/${moduleKey}/workflow`, { workflow });
+}
+
+export function createBusinessOrder(moduleKey, payload) {
+  return http.post(`/business/${moduleKey}`, payload);
+}
+
+export function updateBusinessOrder(moduleKey, id, payload) {
+  return http.put(`/business/${moduleKey}/${id}`, payload);
+}
+
+export function deleteBusinessOrder(moduleKey, id) {
+  return http.delete(`/business/${moduleKey}/${id}`);
+}
+
+export function submitBusinessOrder(moduleKey, id, actor = "") {
+  return http.patch(`/business/${moduleKey}/${id}/submit`, { actor });
+}
+
+export function approveBusinessOrder(moduleKey, id, comment = "", actor = "") {
+  return http.patch(`/business/${moduleKey}/${id}/approve`, { comment, actor });
+}
+
+export function rejectBusinessOrder(moduleKey, id, reason, actor = "") {
+  return http.patch(`/business/${moduleKey}/${id}/reject`, { reason, actor });
+}
+
+export function fetchBusinessTimeline(moduleKey, id) {
+  return http.get(`/business/${moduleKey}/${id}/timeline`);
+}
+
+export function exportBusinessOrders(moduleKey, params = {}) {
+  return http.get(`/business/${moduleKey}/export/file`, { params });
+}
+
+export function fetchBusinessLogs() {
+  return http.get("/business/logs");
+}
+
+export function fetchWarningConfigs() {
+  return http.get("/business/warning-configs");
+}
+
+export function saveWarningConfig(payload) {
+  return http.post("/business/warning-configs", payload);
+}
+
+export function deleteWarningConfig(id) {
+  return http.delete(`/business/warning-configs/${id}`);
+}
+
+export function runWarningScan() {
+  return http.post("/business/warning-scan", {});
+}
+
+export function fetchWarningRecords(params = {}) {
+  return http.get("/business/warning-records", { params });
+}
+
+export function handleWarningRecord(id, payload) {
+  return http.patch(`/business/warning-records/${id}/handle`, payload);
+}
+
+export function runOneClickCheck(payload) {
+  return http.post("/business/one-click-check", payload);
+}
+
+export function fetchCheckReports() {
+  return http.get("/business/check-reports");
+}
+
+export function runMonthlyAction(payload) {
+  return http.post("/business/monthly-action", payload);
+}
+
+export function fetchMonthlyRecords() {
+  return http.get("/business/monthly-records");
+}

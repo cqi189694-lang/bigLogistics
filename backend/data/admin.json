@@ -1,0 +1,212 @@
+{
+  "users": [
+    {
+      "id": 1,
+      "username": "admin_01",
+      "passwordHash": "93e03ce61a769dc67113f9446f07f5c6f65e0d83ea5428ca9f2e3719f6fefc38",
+      "realName": "系统管理员",
+      "phone": "13800138000",
+      "email": "admin@example.com",
+      "orgId": 1,
+      "status": 1,
+      "deleteFlag": 0,
+      "forceChangePassword": 1,
+      "roleIds": [
+        1
+      ],
+      "directPermissionIds": [],
+      "createTime": "2026-04-09T00:00:00.000Z",
+      "updateTime": "2026-04-09T00:00:00.000Z"
+    },
+    {
+      "id": 2,
+      "username": "manager_1",
+      "passwordHash": "93e03ce61a769dc67113f9446f07f5c6f65e0d83ea5428ca9f2e3719f6fefc38",
+      "realName": "普通管理员",
+      "phone": "13900139000",
+      "email": "manager@example.com",
+      "orgId": 2,
+      "status": 1,
+      "deleteFlag": 0,
+      "forceChangePassword": 1,
+      "roleIds": [
+        2
+      ],
+      "directPermissionIds": [],
+      "createTime": "2026-04-09T00:00:00.000Z",
+      "updateTime": "2026-04-09T00:00:00.000Z"
+    }
+  ],
+  "organizations": [
+    {
+      "id": 1,
+      "orgCode": "ROOT",
+      "orgName": "医院后勤部",
+      "parentId": null,
+      "leaderId": 1,
+      "contact": "021-00000001",
+      "deleteFlag": 0,
+      "createTime": "2026-04-09T00:00:00.000Z",
+      "updateTime": "2026-04-09T00:00:00.000Z"
+    },
+    {
+      "id": 2,
+      "orgCode": "WH01",
+      "orgName": "一级库房",
+      "parentId": 1,
+      "leaderId": 2,
+      "contact": "021-00000002",
+      "deleteFlag": 0,
+      "createTime": "2026-04-09T00:00:00.000Z",
+      "updateTime": "2026-04-09T00:00:00.000Z"
+    }
+  ],
+  "roles": [
+    {
+      "id": 1,
+      "roleName": "超级管理员",
+      "roleDesc": "拥有全部功能和数据权限",
+      "permissionIds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "preset": 1,
+      "deleteFlag": 0,
+      "createTime": "2026-04-09T00:00:00.000Z",
+      "updateTime": "2026-04-09T00:00:00.000Z"
+    },
+    {
+      "id": 2,
+      "roleName": "普通管理员",
+      "roleDesc": "拥有基础管理权限",
+      "permissionIds": [
+        1,
+        2,
+        3,
+        4,
+        7,
+        8,
+        9
+      ],
+      "preset": 1,
+      "deleteFlag": 0,
+      "createTime": "2026-04-09T00:00:00.000Z",
+      "updateTime": "2026-04-09T00:00:00.000Z"
+    },
+    {
+      "id": 3,
+      "roleName": "普通用户",
+      "roleDesc": "仅可查看授权数据",
+      "permissionIds": [
+        9,
+        10
+      ],
+      "preset": 1,
+      "deleteFlag": 0,
+      "createTime": "2026-04-09T00:00:00.000Z",
+      "updateTime": "2026-04-09T00:00:00.000Z"
+    }
+  ],
+  "permissions": [
+    {
+      "id": 1,
+      "permName": "用户查询",
+      "permCode": "sys:user:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 2,
+      "permName": "用户新增",
+      "permCode": "sys:user:add",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 3,
+      "permName": "用户编辑",
+      "permCode": "sys:user:edit",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 4,
+      "permName": "用户重置密码",
+      "permCode": "sys:user:reset-password",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 5,
+      "permName": "组织管理",
+      "permCode": "sys:org:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 6,
+      "permName": "角色管理",
+      "permCode": "sys:role:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 7,
+      "permName": "权限分配",
+      "permCode": "sys:permission:assign",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 8,
+      "permName": "报表管理",
+      "permCode": "sys:report:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 9,
+      "permName": "查看一级库房数据",
+      "permCode": "sys:data:warehouse:wh01",
+      "permType": 2,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 10,
+      "permName": "查看总部数据",
+      "permCode": "sys:data:org:root",
+      "permType": 2,
+      "parentId": null,
+      "deleteFlag": 0
+    }
+  ],
+  "logs": [
+    {
+      "id": 1,
+      "operateUser": "system",
+      "operateType": "编辑权限",
+      "targetType": "permission",
+      "targetId": 1,
+      "operateContent": "编辑权限 sys:user:view",
+      "ipAddress": "127.0.0.1",
+      "operateTime": "2026-04-09T06:25:38.501Z"
+    }
+  ]
+}
