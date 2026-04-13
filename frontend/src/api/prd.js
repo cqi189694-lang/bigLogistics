@@ -36,6 +36,10 @@ export function createTemplate(moduleKey, payload) {
   return http.post(`/prd/${moduleKey}/templates`, payload);
 }
 
+export function updateTemplate(moduleKey, templateId, payload) {
+  return http.put(`/prd/${moduleKey}/templates/${templateId}`, payload);
+}
+
 export function setDefaultTemplate(moduleKey, templateId) {
   return http.patch(`/prd/${moduleKey}/templates/${templateId}/default`);
 }

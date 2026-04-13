@@ -1,104 +1,117 @@
 <template>
-  <div class="app-shell">
-    <aside :class="['sidebar', isSidebarOpen ? 'open' : '']">
-      <div class="sidebar-panel">
-        <div class="brand-block">
-          <div class="brand-badge">BL</div>
-          <div>
-            <p class="brand-eyebrow">Big Logistics</p>
-            <h1 class="brand">大后勤管理平台</h1>
-          </div>
-        </div>
-
-        <p class="sidebar-summary">
-          采购、库存、审批和报表统一协同，让作业链路在一个工作台里完成闭环。
-        </p>
-
-        <nav class="nav">
-          <RouterLink
-            v-for="item in navItems"
-            :key="item.to"
-            :to="item.to"
-            class="nav-item"
-            @click="isSidebarOpen = false"
-          >
-            <span class="nav-title">{{ item.label }}</span>
-            <span class="nav-desc">{{ item.description }}</span>
-          </RouterLink>
-        </nav>
-
-        <div class="sidebar-footer">
-          <div class="sidebar-kpi">
-            <span>今日焦点</span>
-            <strong>运营状态稳定</strong>
-          </div>
-          <div class="sidebar-kpi">
-            <span>工作模式</span>
-            <strong>可视化协同</strong>
-          </div>
+  <a-layout class="app-layout">
+    <a-layout-sider
+      v-model:collapsed="collapsed"
+      :breakpoint="'lg'"
+      :collapsed-width="80"
+      :width="272"
+      collapsible
+      theme="light"
+      class="app-sider"
+    >
+      <div class="app-brand">
+        <div class="app-brand__logo">信宜</div>
+        <div v-if="!collapsed" class="app-brand__text">
+          <strong>侧边导航栏</strong>
         </div>
       </div>
-    </aside>
 
-    <div
-      v-if="isSidebarOpen"
-      class="sidebar-backdrop"
-      @click="isSidebarOpen = false"
-    />
+      <a-menu
+        mode="inline"
+        :selected-keys="[selectedKey]"
+        :open-keys="openKeys"
+        class="app-menu"
+        @openChange="handleOpenChange"
+        @click="handleMenuClick"
+      >
+        <a-sub-menu v-for="group in navTree" :key="group.key">
+          <template #icon>
+            <component :is="group.icon" />
+          </template>
+          <template #title>
+            <span>{{ group.label }}</span>
+          </template>
 
-    <main class="main-shell">
-      <header class="topbar">
-        <div class="topbar-main">
-          <button class="nav-toggle" type="button" @click="isSidebarOpen = !isSidebarOpen">
-            {{ isSidebarOpen ? "关闭" : "菜单" }}
-          </button>
-
-          <div>
-            <p class="topbar-kicker">后勤数字运营平台</p>
-            <div class="topbar-title-row">
-              <h2 class="topbar-title">{{ pageTitle }}</h2>
-              <span class="topbar-chip">Vue 3</span>
+          <a-menu-item v-for="item in group.children" :key="item.to">
+            <div class="app-menu__item">
+              <span>{{ item.label }}</span>
+              <small v-if="!collapsed">{{ item.description }}</small>
             </div>
-            <p class="topbar-subtitle">{{ pageSubtitle }}</p>
-          </div>
-        </div>
+          </a-menu-item>
+        </a-sub-menu>
+      </a-menu>
+    </a-layout-sider>
 
-        <div class="topbar-actions">
-          <div class="topbar-stat">
-            <span>导航模块</span>
-            <strong>{{ navItems.length }}</strong>
-          </div>
-          <div class="topbar-stat">
-            <span>当前路由</span>
-            <strong>{{ route.name }}</strong>
-          </div>
+    <a-layout>
+      <a-layout-header class="app-header">
+        <div>
+          <div class="app-header__eyebrow">医疗后勤管理系统</div>
+   
         </div>
-      </header>
+      </a-layout-header>
 
-      <section class="content-shell">
+      <a-layout-content class="app-content">
         <RouterView />
-      </section>
-    </main>
-  </div>
+      </a-layout-content>
+    </a-layout>
+  </a-layout>
 </template>
 
 <script setup>
-import { computed, ref } from "vue";
-import { RouterLink, RouterView, useRoute } from "vue-router";
+import { computed, ref, watch } from "vue";
+import { useRouter, useRoute, RouterView } from "vue-router";
+import {
+  BarChartOutlined,
+  DashboardOutlined,
+  DatabaseOutlined,
+  HomeOutlined,
+  ProfileOutlined,
+  SettingOutlined,
+} from "@ant-design/icons-vue";
+import { navTree as baseNavTree } from "./config/navigation";
 
+const router = useRouter();
 const route = useRoute();
-const isSidebarOpen = ref(false);
+const collapsed = ref(false);
 
-const navItems = [
-  { to: "/dashboard", label: "系统看板", description: "查看平台总览与运行状态" },
-  { to: "/users", label: "系统管理", description: "管理用户组织与权限配置" },
-  { to: "/operations", label: "业务作业", description: "处理采购、出入库与盘点流程" },
-  { to: "/prd-modules", label: "模块中心", description: "按模块维护记录与流程模板" },
-  { to: "/report-center", label: "报表中心", description: "集中查询、导出与打印报表" },
-];
+const iconMap = {
+  home: HomeOutlined,
+  system: SettingOutlined,
+  "master-data": DatabaseOutlined,
+  operations: ProfileOutlined,
+  warehouse: DashboardOutlined,
+  reports: BarChartOutlined,
+};
 
-const pageTitle = computed(() => route.meta.title || "大后勤管理平台");
+const navTree = baseNavTree.map((group) => ({
+  ...group,
+  icon: iconMap[group.key],
+}));
+
+const selectedKey = computed(() => route.path);
+const pageTitle = computed(() => route.meta.title || "医院后勤平台");
 const pageSubtitle = computed(
-  () => route.meta.subtitle || "聚焦关键任务、业务协同和数据可视化"
+  () => route.meta.subtitle || "围绕采购、库存、报表与审批构建统一工作台"
 );
+
+const currentSection = computed(() => route.meta.section || "home");
+
+const openKeys = ref([currentSection.value]);
+
+watch(
+  () => route.meta.section,
+  (value) => {
+    if (!value) return;
+    openKeys.value = [value];
+  },
+  { immediate: true }
+);
+
+function handleOpenChange(keys) {
+  openKeys.value = keys.slice(-1);
+}
+
+function handleMenuClick({ key }) {
+  router.push(key);
+}
 </script>

@@ -58,6 +58,7 @@ const {
   ReportPrintTemplate,
   ReportOperationLog,
   ReportQueryPreference,
+  SysUser,
 } = models;
 
 function now() {
@@ -731,10 +732,14 @@ export async function listDirectReportLogs(query = {}) {
 }
 
 export async function saveDirectReportPreference(userId, reportType, filters) {
+  const normalizedUserId = Number.isFinite(Number(userId)) ? Number(userId) : null;
+  if (!normalizedUserId) return null;
+  const user = await SysUser.findByPk(normalizedUserId);
+  if (!user) return null;
   const [row] = await ReportQueryPreference.findOrCreate({
-    where: { user_id: Number(userId || 0), report_type: reportType },
+    where: { user_id: normalizedUserId, report_type: reportType },
     defaults: {
-      user_id: Number(userId || 0),
+      user_id: normalizedUserId,
       report_type: reportType,
       query_filters: filters,
       update_time: now(),
@@ -744,8 +749,12 @@ export async function saveDirectReportPreference(userId, reportType, filters) {
 }
 
 export async function getDirectReportPreference(userId = "0", reportType = "inventory-current") {
+  const normalizedUserId = Number.isFinite(Number(userId)) ? Number(userId) : null;
+  if (!normalizedUserId) return null;
+  const user = await SysUser.findByPk(normalizedUserId);
+  if (!user) return null;
   const row = await ReportQueryPreference.findOne({
-    where: { user_id: Number(userId || 0), report_type: reportType },
+    where: { user_id: normalizedUserId, report_type: reportType },
   });
   if (!row) return null;
   return {
