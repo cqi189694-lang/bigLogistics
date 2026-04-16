@@ -1,12 +1,13 @@
 <template>
   <div class="page-shell">
     <a-row :gutter="16">
-      <a-col v-if="showTemplateSidebar" :xs="24" :xl="6">
+      <a-col v-if="showSidebar" :xs="24" :xl="6">
         <ReportTemplateList
+          v-if="showTemplateSidebar"
           :columns="templateColumns"
           :data-source="pagedTemplates"
           :filters="templateFilters"
-          :report-type-options="allReportOptions"
+          :report-type-options="templateTypeOptions"
           :row-selection="templateRowSelection"
           :selected-row-keys="selectedTemplateIds"
           :pagination="templatePagination"
@@ -21,9 +22,17 @@
           @remove="removeTemplate"
           @batch-remove="removeSelectedTemplates"
         />
+        <ReportCategoryMenu
+          v-else
+          :groups="reportGroups"
+          :selected-key="form.reportType"
+          :open-keys="openGroups"
+          @update:openKeys="handleOpenChange"
+          @select="handleReportSelect"
+        />
       </a-col>
 
-      <a-col :xs="24" :xl="showTemplateSidebar ? 18 : 24">
+      <a-col :xs="24" :xl="showSidebar ? 18 : 24">
         <template v-if="currentView === 'report'">
           <ReportFilterForm
             :form="form"
@@ -32,6 +41,10 @@
             :current-group="currentGroup"
             :document-status-options="documentStatusOptions"
             :inventory-status-options="inventoryStatusOptions"
+            :invoice-type-options="invoiceTypeOptions"
+            :temporary-status-options="temporaryStatusOptions"
+            :material-category-options="materialCategoryOptions"
+            :stock-movement-options="stockMovementOptions"
             @query="runQuery"
             @reset="resetFilters"
             @manageTemplates="router.push('/reports/template-manager')"
@@ -58,7 +71,16 @@
           </a-card>
 
           <a-alert v-if="error" type="error" show-icon :message="error" closable @close="error = ''" />
-          <ReportDataTable :columns="tableColumns" :data-source="pagedRows" :pagination="tablePagination" :loading="loading.table" @change="handleTableChange" />
+          <ReportDataTable :columns="tableColumns" :data-source="pagedRows" :pagination="tablePagination" :loading="loading.table" @change="handleTableChange">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'reportActions'">
+                <a-space wrap size="small">
+                  <a-button type="link" size="small" @click="openRowPreview(record)">查看详情</a-button>
+                  <a-button v-if="drillTarget(record)" type="link" size="small" @click="openBusinessDocument(record)">业务单据</a-button>
+                </a-space>
+              </template>
+            </template>
+          </ReportDataTable>
           <ReportResultPreview :content="info" />
         </template>
 
@@ -70,10 +92,13 @@
                 <p class="page-description">按 PRD 的左中右三栏结构，支持字段组件、画布预览与属性编辑。</p>
               </div>
               <a-space wrap>
+                <a-button :disabled="!canUndoDesigner" @click="undoDesigner">撤销</a-button>
+                <a-button :disabled="!canRedoDesigner" @click="redoDesigner">重做</a-button>
                 <a-button @click="previewDesigner">预览</a-button>
                 <a-button @click="resetDesigner">重置</a-button>
                 <a-button type="primary" @click="saveDesigner">保存模板</a-button>
                 <a-button :disabled="!designer.templateId" @click="setDesignerDefault">设为默认</a-button>
+                <a-button @click="cancelDesigner">取消</a-button>
               </a-space>
             </div>
           </a-card>
@@ -88,7 +113,7 @@
                   <a-input v-model:value="designer.templateName" placeholder="请输入唯一模板名称" />
                 </a-space>
                 <div class="designer-block-list">
-                  <button v-for="field in designerFields" :key="field.key" class="designer-chip" type="button" @click="addDesignerBlock(field)">
+                  <button v-for="field in designerFields" :key="field.key" class="designer-chip" type="button" draggable="true" @dragstart="startDesignerFieldDrag(field)" @click="addDesignerBlock(field)">
                     <strong>{{ field.label }}</strong>
                     <span>{{ field.group }}</span>
                   </button>
@@ -98,12 +123,13 @@
 
             <a-col :xs="24" :xl="10">
               <a-card :bordered="false" class="page-card" title="模板编辑区">
-                <div class="designer-canvas">
+                <div class="designer-canvas" :class="{ 'is-drag-over': designerDrag.overCanvas }" @dragover.prevent="handleDesignerCanvasDragOver" @dragleave="handleDesignerCanvasDragLeave" @drop.prevent="handleDesignerCanvasDrop">
                   <div class="designer-canvas__meta">
                     <span>{{ activeReportLabel }}</span>
                     <span>{{ printModal.paperSize }}</span>
                     <span>{{ printModal.orientation === 'landscape' ? '横向' : '纵向' }}</span>
                   </div>
+                  <div class="designer-drop-hint">拖拽左侧字段到画布，或点击字段快速添加。</div>
                   <div v-if="!designer.blocks.length" class="designer-empty">从左侧添加字段组件开始设计模板。</div>
                   <button
                     v-for="block in designer.blocks"
@@ -112,8 +138,16 @@
                     :class="['designer-canvas__block', designer.selectedBlockId === block.id ? 'is-active' : '']"
                     @click="designer.selectedBlockId = block.id"
                   >
-                    <div class="designer-canvas__block-title">{{ block.label }}</div>
-                    <div class="designer-canvas__block-meta">{{ alignLabel(block.align) }} / {{ block.fontSize }}px</div>
+                    <div class="designer-canvas__block-header">
+                      <div>
+                        <div class="designer-canvas__block-title">{{ block.label }}</div>
+                        <div class="designer-canvas__block-meta">{{ alignLabel(block.align) }} / {{ block.fontSize }}px</div>
+                      </div>
+                      <a-space size="small">
+                        <a-button size="small" @click.stop="moveDesignerBlock(block.id, -1)">上移</a-button>
+                        <a-button size="small" @click.stop="moveDesignerBlock(block.id, 1)">下移</a-button>
+                      </a-space>
+                    </div>
                   </button>
                 </div>
               </a-card>
@@ -227,6 +261,7 @@ import { useRoute, useRouter } from "vue-router";
 import { createTemplate, deleteTemplate, exportReport, fetchReportLogs, fetchReportPreference, fetchTemplates, printReport, queryReport, setDefaultTemplate, updateTemplate } from "../api/prd";
 import ExportSettingsModal from "../components/report/ExportSettingsModal.vue";
 import PrintSettingsModal from "../components/report/PrintSettingsModal.vue";
+import ReportCategoryMenu from "../components/report/ReportCategoryMenu.vue";
 import ReportDataTable from "../components/report/ReportDataTable.vue";
 import ReportFilterForm from "../components/report/ReportFilterForm.vue";
 import ReportResultPreview from "../components/report/ReportResultPreview.vue";
@@ -238,6 +273,11 @@ const router = useRouter();
 
 const reportGroups = [{ key: "finance", label: "财务类报表", children: [{ value: "finance-psi", label: "进销存月报" }, { value: "finance-stockin", label: "入库汇总月报" }, { value: "finance-stockout", label: "出库汇总月报" }, { value: "finance-temporary", label: "暂估统计报表" }, { value: "finance-invoice", label: "发票统计报表" }] }, { key: "inventory", label: "库存类报表", children: [{ value: "inventory-current", label: "库存现存量" }, { value: "inventory-ledger", label: "库存台账" }, { value: "inventory-flow", label: "出入库流水" }, { value: "inventory-detail", label: "出入库明细" }, { value: "inventory-purchase-ledger", label: "采购订单台账" }] }];
 const designerFields = [{ key: "title", label: "报表标题", group: "基础信息" }, { key: "dateRange", label: "统计日期", group: "基础信息" }, { key: "summary", label: "汇总字段", group: "统计数据" }, { key: "operator", label: "操作人", group: "统计数据" }, { key: "remark", label: "备注字段", group: "备注字段" }];
+const operationTemplateOptions = [
+  { value: "operation-purchase", label: "采购订单打印模板" },
+  { value: "operation-loss", label: "一级库报损打印模板" },
+  { value: "operation-overflow", label: "一级库报溢打印模板" },
+];
 const allReportOptions = reportGroups.flatMap((group) => group.children);
 const openGroups = ref(reportGroups.map((item) => item.key));
 const loading = reactive({ table: false, templates: false, logs: false });
@@ -249,7 +289,7 @@ const rows = ref({ columns: [], data: [] });
 const summary = reactive({ totalRows: null, generatedAt: "" });
 const tableKeyword = ref("");
 const selectedTemplateIds = ref([]);
-const form = reactive({ reportType: "inventory-current", warehouse: "", material: "", userId: "", templateId: undefined, documentStatus: undefined, inventoryStatus: undefined });
+const form = reactive({ reportType: "inventory-current", warehouse: "", material: "", userId: "", templateId: undefined, documentStatus: undefined, inventoryStatus: undefined, invoiceType: undefined, temporaryStatus: undefined, materialCategory: undefined, stockMovementType: undefined });
 const dateRange = reactive({ start: "2026-03-01", end: "2026-03-31" });
 const exportModal = reactive({ visible: false, format: "excel", scope: "all" });
 const printModal = reactive({ visible: false, templateId: undefined, orientation: "portrait", paperSize: "A4", margin: "normal" });
@@ -260,9 +300,15 @@ const logPagination = reactive({ current: 1, pageSize: 10, total: 0, showSizeCha
 const templateFilters = reactive({ keyword: "", reportType: undefined });
 const logFilters = reactive({ action: undefined });
 const designer = reactive({ templateId: undefined, templateName: "", pageTitle: "", footerNote: "", watermark: "", blocks: [], selectedBlockId: undefined });
+const designerHistory = reactive({ past: [], future: [], restoring: false });
+const designerDrag = reactive({ fieldKey: "", overCanvas: false });
 
 const documentStatusOptions = [{ label: "全部", value: "all" }, { label: "已审核", value: "approved" }, { label: "未审核", value: "pending" }, { label: "驳回", value: "rejected" }];
 const inventoryStatusOptions = [{ label: "全部", value: "all" }, { label: "正常", value: "normal" }, { label: "不足", value: "low" }, { label: "超额", value: "over" }];
+const invoiceTypeOptions = [{ label: "全部", value: "all" }, { label: "增值税专用发票", value: "vat-special" }, { label: "增值税普通发票", value: "vat-standard" }, { label: "电子发票", value: "electronic" }];
+const temporaryStatusOptions = [{ label: "全部", value: "all" }, { label: "已暂估", value: "temporary" }, { label: "已转正", value: "settled" }, { label: "待跟进", value: "pending" }];
+const materialCategoryOptions = [{ label: "全部", value: "all" }, { label: "药品", value: "medicine" }, { label: "高值耗材", value: "high-value-consumable" }, { label: "低值耗材", value: "low-value-consumable" }, { label: "办公用品", value: "office-supplies" }];
+const stockMovementOptions = [{ label: "全部", value: "all" }, { label: "入库", value: "inbound" }, { label: "出库", value: "outbound" }, { label: "调拨", value: "transfer" }, { label: "盘点", value: "stocktake" }];
 const logActionOptions = [{ label: "查询", value: "query" }, { label: "导出", value: "export" }, { label: "打印", value: "print" }];
 const templateColumns = [{ title: "模板名称", dataIndex: "templateName", key: "templateName" }, { title: "类型", key: "isDefault", width: 90 }, { title: "创建人", dataIndex: "createUser", key: "createUser", width: 100 }, { title: "操作", key: "actions", width: 110 }];
 const managerColumns = [{ title: "模板名称", dataIndex: "templateName", key: "templateName" }, { title: "报表类型", key: "reportType", width: 160 }, { title: "创建人", dataIndex: "createUser", key: "createUser", width: 100 }, { title: "创建时间", dataIndex: "createTime", key: "createTime", width: 180 }, { title: "默认", key: "isDefault", width: 90 }, { title: "操作", key: "actions", width: 180 }];
@@ -270,35 +316,146 @@ const logColumns = [{ title: "时间", dataIndex: "operateTime", key: "operateTi
 
 const currentGroup = computed(() => reportGroups.find((group) => group.children.some((item) => item.value === form.reportType))?.key || "");
 const currentView = computed(() => route.path === "/reports/template-designer" ? "designer" : route.path === "/reports/template-manager" ? "manager" : route.path === "/reports/operation-logs" ? "logs" : "report");
+const contextTemplateType = computed(() => String(route.query.templateType || ""));
+const templateTypeOptions = computed(() => {
+  const options = [...allReportOptions];
+  if (contextTemplateType.value && !options.some((item) => item.value === contextTemplateType.value)) {
+    options.push(operationTemplateOptions.find((item) => item.value === contextTemplateType.value) || { value: contextTemplateType.value, label: String(route.query.sourceLabel || contextTemplateType.value) });
+  }
+  return options;
+});
+const showReportSidebar = computed(() => currentView.value === "report");
 const showTemplateSidebar = computed(() => currentView.value === "manager");
-const activeReportLabel = computed(() => allReportOptions.find((item) => item.value === form.reportType)?.label || form.reportType);
-const templateOptions = computed(() => templates.value.map((item) => ({ label: item.templateName, value: item.id })));
+const showSidebar = computed(() => showReportSidebar.value || showTemplateSidebar.value);
+const activeTemplateType = computed(() => currentView.value === "report" ? form.reportType : contextTemplateType.value || form.reportType);
+const activeReportLabel = computed(() => templateTypeOptions.value.find((item) => item.value === activeTemplateType.value)?.label || activeTemplateType.value);
+const templateOptions = computed(() => templates.value.filter((item) => !activeTemplateType.value || getTemplateType(item) === activeTemplateType.value).map((item) => ({ label: item.templateName, value: item.id })));
 const currentTemplateLabel = computed(() => !form.templateId ? "系统默认" : templates.value.find((item) => item.id === form.templateId)?.templateName || form.templateId);
 const selectedDesignerBlock = computed(() => designer.blocks.find((item) => item.id === designer.selectedBlockId) || null);
 const templateRowSelection = computed(() => ({ selectedRowKeys: selectedTemplateIds.value, onChange: (keys) => { selectedTemplateIds.value = keys; } }));
+const designerSnapshot = computed(() => JSON.stringify({
+  templateId: designer.templateId ?? null,
+  templateName: designer.templateName,
+  pageTitle: designer.pageTitle,
+  footerNote: designer.footerNote,
+  watermark: designer.watermark,
+  selectedBlockId: designer.selectedBlockId ?? null,
+  blocks: designer.blocks.map((item) => ({
+    id: item.id,
+    key: item.key,
+    label: item.label,
+    group: item.group,
+    align: item.align,
+    fontSize: item.fontSize,
+    bold: item.bold,
+  })),
+}));
+const canUndoDesigner = computed(() => designerHistory.past.length > 1);
+const canRedoDesigner = computed(() => designerHistory.future.length > 0);
 
 const filteredRows = computed(() => {
   const data = (rows.value.data || []).map((item, index) => ({ __rowKey: index, ...item }));
   const keyword = tableKeyword.value.trim().toLowerCase();
   return !keyword ? data : data.filter((item) => JSON.stringify(item).toLowerCase().includes(keyword));
 });
-const tableColumns = computed(() => (rows.value.columns || []).map((column) => ({ title: column.label, dataIndex: column.key, key: column.key, align: /金额|数量|合计|单价|现存|Qty|Amount|Price/.test(column.label) ? "right" : "left", sorter: (a, b) => typeof a[column.key] === "number" || typeof b[column.key] === "number" ? Number(a[column.key] || 0) - Number(b[column.key] || 0) : String(a[column.key] || "").localeCompare(String(b[column.key] || "")) })));
+const baseTableColumns = computed(() => (rows.value.columns || []).map((column) => ({ title: column.label, dataIndex: column.key, key: column.key, align: /金额|数量|合计|单价|现存|Qty|Amount|Price/.test(column.label) ? "right" : "left", sorter: (a, b) => typeof a[column.key] === "number" || typeof b[column.key] === "number" ? Number(a[column.key] || 0) - Number(b[column.key] || 0) : String(a[column.key] || "").localeCompare(String(b[column.key] || "")) })));
+const tableColumns = computed(() => {
+  const columns = [...baseTableColumns.value];
+  if (currentView.value === "report" && filteredRows.value.length) {
+    columns.push({ title: "操作", key: "reportActions", width: 170, fixed: "right" });
+  }
+  return columns;
+});
 const pagedRows = computed(() => { tablePagination.total = filteredRows.value.length; const start = (tablePagination.current - 1) * tablePagination.pageSize; return filteredRows.value.slice(start, start + tablePagination.pageSize); });
-const filteredTemplates = computed(() => templates.value.filter((item) => (!templateFilters.keyword || String(item.templateName || "").toLowerCase().includes(templateFilters.keyword.toLowerCase())) && (!templateFilters.reportType || item.content?.reportType === templateFilters.reportType)));
+const filteredTemplates = computed(() => templates.value.filter((item) => (!templateFilters.keyword || String(item.templateName || "").toLowerCase().includes(templateFilters.keyword.toLowerCase())) && (!templateFilters.reportType || getTemplateType(item) === templateFilters.reportType)));
 const pagedTemplates = computed(() => { templatePagination.total = filteredTemplates.value.length; const start = (templatePagination.current - 1) * templatePagination.pageSize; return filteredTemplates.value.slice(start, start + templatePagination.pageSize); });
 const pagedManagerTemplates = computed(() => { managerPagination.total = filteredTemplates.value.length; const start = (managerPagination.current - 1) * managerPagination.pageSize; return filteredTemplates.value.slice(start, start + managerPagination.pageSize); });
 const filteredLogs = computed(() => !logFilters.action ? reportLogs.value : reportLogs.value.filter((item) => item.action === logFilters.action));
 const pagedLogs = computed(() => { logPagination.total = filteredLogs.value.length; const start = (logPagination.current - 1) * logPagination.pageSize; return filteredLogs.value.slice(start, start + logPagination.pageSize); });
 
 function alignLabel(value) { return value === "center" ? "居中" : value === "right" ? "右对齐" : "左对齐"; }
-function reportTypeLabel(value) { return allReportOptions.find((item) => item.value === value)?.label || value || "-"; }
+function getTemplateType(item) { return item.templateType || item.content?.reportType || ""; }
+function reportTypeLabel(value) { return templateTypeOptions.value.find((item) => item.value === value)?.label || value || "-"; }
 function logActionLabel(action) { return ({ query: "查询", export: "导出", print: "打印" }[action] || action || "-"); }
 function logActionColor(action) { return ({ query: "blue", export: "green", print: "purple" }[action] || "default"); }
 function createBlock(field) { return { id: `${field.key}-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`, key: field.key, label: field.label, group: field.group, align: "left", fontSize: 14, bold: false }; }
+function operationsRoute(moduleKey) {
+  return ({
+    purchase: "/operations/purchase-orders",
+    requisition: "/operations/requisitions",
+    stockIn: "/operations/stock-in",
+    stockOut: "/operations/stock-out",
+    stockCheck: "/operations/stock-check",
+    returnOrder: "/operations/return-orders",
+    lossOrder: "/operations/loss-orders",
+    overflowOrder: "/operations/overflow-orders",
+  }[moduleKey] || "");
+}
+function drillTarget(record) {
+  if (form.reportType === "inventory-purchase-ledger" && record.orderNo) {
+    return { path: operationsRoute("purchase"), orderNo: record.orderNo, label: "采购订单" };
+  }
+  if (form.reportType === "inventory-detail" && record.orderNo && record.orderType) {
+    const path = operationsRoute(record.orderType);
+    if (path) return { path, orderNo: record.orderNo, label: record.orderType };
+  }
+  return null;
+}
+function detailEntriesFromRecord(record) {
+  return Object.entries(record || {})
+    .filter(([key, value]) => key !== "__rowKey" && value !== undefined && value !== null && value !== "")
+    .map(([key, value]) => {
+      const column = (rows.value.columns || []).find((item) => item.key === key);
+      return { label: column?.label || key, value: typeof value === "object" ? JSON.stringify(value) : String(value) };
+    });
+}
+function restoreDesignerSnapshot(snapshot) {
+  const state = JSON.parse(snapshot);
+  designerHistory.restoring = true;
+  designer.templateId = state.templateId ?? undefined;
+  designer.templateName = state.templateName || "";
+  designer.pageTitle = state.pageTitle || "";
+  designer.footerNote = state.footerNote || "";
+  designer.watermark = state.watermark || "";
+  designer.blocks = Array.isArray(state.blocks) ? state.blocks.map((item) => ({ ...item })) : [];
+  designer.selectedBlockId = state.selectedBlockId ?? designer.blocks[0]?.id;
+  designerHistory.restoring = false;
+}
+function undoDesigner() {
+  if (!canUndoDesigner.value) return;
+  const current = designerHistory.past.pop();
+  if (current) designerHistory.future.unshift(current);
+  restoreDesignerSnapshot(designerHistory.past[designerHistory.past.length - 1]);
+}
+function redoDesigner() {
+  if (!canRedoDesigner.value) return;
+  const next = designerHistory.future.shift();
+  if (!next) return;
+  designerHistory.past.push(next);
+  restoreDesignerSnapshot(next);
+}
+function cancelDesigner() {
+  router.push({ path: "/reports/template-manager", query: { ...route.query } });
+}
+function startDesignerFieldDrag(field) {
+  designerDrag.fieldKey = field.key;
+}
+function handleDesignerCanvasDragOver() {
+  designerDrag.overCanvas = true;
+}
+function handleDesignerCanvasDragLeave() {
+  designerDrag.overCanvas = false;
+}
+function handleDesignerCanvasDrop() {
+  const field = designerFields.find((item) => item.key === designerDrag.fieldKey);
+  designerDrag.fieldKey = "";
+  designerDrag.overCanvas = false;
+  if (field) addDesignerBlock(field);
+}
 
 function resetDesigner() {
   designer.templateId = undefined;
-  designer.templateName = `${form.reportType}-模板-${Date.now()}`;
+  designer.templateName = `${activeTemplateType.value}-模板-${Date.now()}`;
   designer.pageTitle = `${activeReportLabel.value}打印模板`;
   designer.footerNote = "请确认打印内容与当前筛选条件一致。";
   designer.watermark = "医院后勤";
@@ -307,16 +464,29 @@ function resetDesigner() {
 }
 
 function designerContent() {
-  return { reportType: form.reportType, pageTitle: designer.pageTitle, footerNote: designer.footerNote, watermark: designer.watermark, blocks: designer.blocks.map((item) => ({ key: item.key, label: item.label, align: item.align, fontSize: item.fontSize, bold: item.bold })) };
+  return { reportType: activeTemplateType.value, pageTitle: designer.pageTitle, footerNote: designer.footerNote, watermark: designer.watermark, blocks: designer.blocks.map((item) => ({ key: item.key, label: item.label, align: item.align, fontSize: item.fontSize, bold: item.bold })) };
 }
 
 function syncReportStateByRoute() {
-  if (route.path === "/reports/financial") { form.reportType = "finance-psi"; openGroups.value = ["finance"]; return; }
-  if (route.path === "/reports/inventory") { form.reportType = "inventory-current"; openGroups.value = ["inventory"]; }
+  if (route.path === "/reports/financial") {
+    if (currentGroup.value !== "finance") form.reportType = "finance-psi";
+    openGroups.value = ["finance"];
+    return;
+  }
+  if (route.path === "/reports/inventory") {
+    if (currentGroup.value !== "inventory") form.reportType = "inventory-current";
+    openGroups.value = ["inventory"];
+  }
+}
+
+function syncTemplateContext() {
+  if (currentView.value === "manager" || currentView.value === "designer") {
+    templateFilters.reportType = contextTemplateType.value || undefined;
+  }
 }
 
 function buildPayload() {
-  return { reportType: form.reportType, userId: form.userId, templateId: form.templateId || printModal.templateId || null, filters: { startDate: dateRange.start, endDate: dateRange.end, warehouse: form.warehouse, material: form.material, documentStatus: form.documentStatus, inventoryStatus: form.inventoryStatus } };
+  return { reportType: form.reportType, userId: form.userId, templateId: form.templateId || printModal.templateId || null, filters: { startDate: dateRange.start, endDate: dateRange.end, warehouse: form.warehouse, material: form.material, documentStatus: form.documentStatus, inventoryStatus: form.inventoryStatus, invoiceType: form.invoiceType, temporaryStatus: form.temporaryStatus, materialCategory: form.materialCategory, stockMovementType: form.stockMovementType } };
 }
 
 function buildResultCard(title, description, metrics = [], items = [], status = "success", statusText = "已完成") {
@@ -331,7 +501,40 @@ function applyQueryResult(data) {
 }
 
 function handleOpenChange(keys) { openGroups.value = keys; }
-function handleReportSelect(key) { form.reportType = key; }
+function handleReportSelect(key) {
+  form.reportType = key;
+  const parentGroup = reportGroups.find((group) => group.children.some((item) => item.value === key))?.key;
+  const targetPath = parentGroup === "finance" ? "/reports/financial" : "/reports/inventory";
+  if (route.path !== targetPath) {
+    router.push(targetPath);
+  }
+}
+function openRowPreview(record) {
+  info.value = buildResultCard(
+    `${activeReportLabel.value}行详情`,
+    "已加载当前报表行的字段明细，可继续查看关联业务单据。",
+    [],
+    detailEntriesFromRecord(record),
+    "info",
+    "已展开"
+  );
+}
+function openBusinessDocument(record) {
+  const target = drillTarget(record);
+  if (!target) {
+    openRowPreview(record);
+    return;
+  }
+  info.value = buildResultCard(
+    "业务单据钻取",
+    `正在跳转到${target.label}工作台，并定位单据 ${target.orderNo}。`,
+    [],
+    detailEntriesFromRecord(record).slice(0, 6),
+    "info",
+    "跳转中"
+  );
+  router.push({ path: target.path, query: { inspectOrderNo: target.orderNo } });
+}
 function handleTableChange(pagination) { tablePagination.current = pagination.current; tablePagination.pageSize = pagination.pageSize; }
 function handleTemplateTableChange(pagination) { templatePagination.current = pagination.current; templatePagination.pageSize = pagination.pageSize; }
 function handleManagerTableChange(pagination) { managerPagination.current = pagination.current; managerPagination.pageSize = pagination.pageSize; }
@@ -339,14 +542,29 @@ function handleLogTableChange(pagination) { logPagination.current = pagination.c
 function updateTemplateFilters(next) { templateFilters.keyword = next.keyword || ""; templateFilters.reportType = next.reportType; templatePagination.current = 1; managerPagination.current = 1; }
 function openExportModal() { exportModal.visible = true; }
 function openPrintModal() { printModal.templateId = form.templateId; printModal.visible = true; }
-function openDesignerForCreate() { resetDesigner(); router.push("/reports/template-designer"); }
-function openDesignerFromTemplate(id) { designer.templateId = id; router.push("/reports/template-designer"); loadDesignerTemplate(id); }
+function openDesignerForCreate() { resetDesigner(); router.push({ path: "/reports/template-designer", query: { ...route.query } }); }
+function openDesignerFromTemplate(id) {
+  const template = templates.value.find((item) => Number(item.id) === Number(id));
+  designer.templateId = id;
+  router.push({
+    path: "/reports/template-designer",
+    query: {
+      ...route.query,
+      ...(template ? { templateType: getTemplateType(template), sourceLabel: reportTypeLabel(getTemplateType(template)) } : {}),
+    },
+  });
+  loadDesignerTemplate(id);
+}
 
 function resetFilters() {
   form.warehouse = "";
   form.material = "";
   form.documentStatus = undefined;
   form.inventoryStatus = undefined;
+  form.invoiceType = undefined;
+  form.temporaryStatus = undefined;
+  form.materialCategory = undefined;
+  form.stockMovementType = undefined;
   dateRange.start = "2026-03-01";
   dateRange.end = "2026-03-31";
   tableKeyword.value = "";
@@ -485,7 +703,7 @@ async function loadTemplates() {
 async function createDefaultTemplate() {
   error.value = "";
   try {
-    await createTemplate("report-center", { templateName: `${form.reportType}-模板-${Date.now()}`, isDefault: templates.value.length === 0, createUser: form.userId, templateType: form.reportType, content: { reportType: form.reportType, columns: rows.value.columns || [], sections: ["header", "table", "footer"] } });
+    await createTemplate("report-center", { templateName: `${activeTemplateType.value}-模板-${Date.now()}`, isDefault: templates.value.length === 0, createUser: form.userId, templateType: activeTemplateType.value, content: { reportType: activeTemplateType.value, columns: rows.value.columns || [], sections: ["header", "table", "footer"] } });
     message.success("模板创建成功");
     await loadTemplates();
   } catch (err) {
@@ -559,6 +777,17 @@ function addDesignerBlock(field) {
   designer.selectedBlockId = block.id;
 }
 
+function moveDesignerBlock(id, offset) {
+  const index = designer.blocks.findIndex((item) => item.id === id);
+  const targetIndex = index + offset;
+  if (index < 0 || targetIndex < 0 || targetIndex >= designer.blocks.length) return;
+  const blocks = [...designer.blocks];
+  const [moved] = blocks.splice(index, 1);
+  blocks.splice(targetIndex, 0, moved);
+  designer.blocks = blocks;
+  designer.selectedBlockId = moved.id;
+}
+
 function removeDesignerBlock(id) {
   designer.blocks = designer.blocks.filter((item) => item.id !== id);
   if (designer.selectedBlockId === id) designer.selectedBlockId = designer.blocks[0]?.id;
@@ -584,7 +813,10 @@ async function saveDesigner() {
   error.value = "";
   try {
     if (!designer.templateName.trim()) throw new Error("请输入唯一模板名称");
-    const payload = { templateName: designer.templateName.trim(), isDefault: 0, createUser: form.userId, templateType: form.reportType, content: designerContent() };
+    const templateName = designer.templateName.trim();
+    const duplicated = templates.value.find((item) => item.templateName === templateName && Number(item.id) !== Number(designer.templateId));
+    if (duplicated) throw new Error("模板名称已存在，请更换为唯一名称");
+    const payload = { templateName, isDefault: 0, createUser: form.userId, templateType: activeTemplateType.value, content: designerContent() };
     if (designer.templateId) {
       await updateTemplate("report-center", designer.templateId, payload);
       message.success("模板已更新");
@@ -606,17 +838,35 @@ async function setDesignerDefault() {
 
 onMounted(async () => {
   syncReportStateByRoute();
+  syncTemplateContext();
   resetDesigner();
   await Promise.all([loadTemplates(), runQuery()]);
 });
 
 watch(() => route.path, async (path) => {
   syncReportStateByRoute();
+  syncTemplateContext();
   if (path === "/reports/template-manager") { await loadTemplates(); info.value = buildResultCard("模板管理", "当前已切换到模板管理视图。", [], [], "info", "已切换"); return; }
   if (path === "/reports/template-designer") { await loadTemplates(); if (designer.templateId) loadDesignerTemplate(designer.templateId); else resetDesigner(); info.value = buildResultCard("模板设计器", "当前已切换到模板设计视图。", [], [], "info", "已切换"); return; }
   if (path === "/reports/operation-logs") { await loadLogs(); return; }
   await runQuery();
 });
+
+watch(() => route.query.templateType, () => {
+  syncTemplateContext();
+  if (currentView.value === "designer" && !designer.templateId) {
+    resetDesigner();
+  }
+});
+
+watch(designerSnapshot, (snapshot) => {
+  if (designerHistory.restoring) return;
+  const lastSnapshot = designerHistory.past[designerHistory.past.length - 1];
+  if (snapshot === lastSnapshot) return;
+  designerHistory.past.push(snapshot);
+  if (designerHistory.past.length > 40) designerHistory.past.shift();
+  designerHistory.future = [];
+}, { immediate: true });
 
 watch(() => logFilters.action, () => { if (currentView.value === "logs") loadLogs(); });
 watch(() => form.reportType, () => { if (currentView.value === "designer" && !designer.templateId) resetDesigner(); });

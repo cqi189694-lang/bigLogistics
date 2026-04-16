@@ -1,7 +1,14 @@
 <template>
   <div class="page-shell">
     <AdminStatsCards :items="statCards" />
-    <AdminPageHeader :create-label="currentCreateLabel" @refresh="loadAll" @create-current="openCurrentModal" />
+    <AdminPageHeader
+      :create-label="currentCreateLabel"
+      :show-log-button="true"
+      log-label="操作日志"
+      @refresh="loadAll"
+      @create-current="openCurrentModal"
+      @open-logs="openLogDrawer"
+    />
 
     <a-alert
       v-if="error"
@@ -47,6 +54,9 @@
           :pagination="organizationPagination"
           :loading="loading.organizations"
           :parent-name="orgParentName"
+          :selected-org-name="selectedOrgName"
+          :related-users="selectedOrgUsers"
+          :related-columns="relatedUserColumns"
           @query="loadOrganizations"
           @create="openOrgModal()"
           @select="handleOrgSelect"
@@ -56,46 +66,45 @@
         />
       </a-tab-pane>
 
-      <a-tab-pane key="roles" tab="角色管理">
-        <RoleManagementSection
-          :filters="roleFilters"
-          :columns="roleColumns"
-          :data-source="pagedRoles"
-          :pagination="rolePagination"
-          :loading="loading.roles"
-          @query="loadRoles"
-          @create="openRoleModal()"
-          @table-change="handleRoleTableChange"
-          @edit="openRoleModal"
-          @remove="removeRole"
-        />
-      </a-tab-pane>
-
       <a-tab-pane key="permissions" tab="权限管理">
-        <PermissionManagementSection
-          :filters="permissionFilters"
-          :columns="permissionColumns"
-          :data-source="pagedPermissions"
-          :pagination="permissionPagination"
-          :loading="loading.permissions"
-          :parent-name="permissionParentName"
-          @query="loadPermissions"
-          @create="openPermissionModal()"
-          @table-change="handlePermissionTableChange"
-          @edit="openPermissionModal"
-          @remove="removePermission"
-        />
-      </a-tab-pane>
+        <a-tabs v-model:activeKey="permissionTab" @change="handlePermissionTabChange">
+          <a-tab-pane key="roles" tab="角色管理">
+            <RoleManagementSection
+              :filters="roleFilters"
+              :columns="roleColumns"
+              :data-source="pagedRoles"
+              :pagination="rolePagination"
+              :loading="loading.roles"
+              @query="loadRoles"
+              @create="openRoleModal()"
+              @table-change="handleRoleTableChange"
+              @edit="openRoleModal"
+              @remove="removeRole"
+            />
+          </a-tab-pane>
 
-      <a-tab-pane key="logs" tab="操作日志">
-        <AdminLogsSection
-          :columns="logColumns"
-          :data-source="pagedLogs"
-          :pagination="logPagination"
-          :loading="loading.logs"
-          @refresh="loadLogs"
-          @table-change="handleLogTableChange"
-        />
+          <a-tab-pane key="assignment" tab="权限分配">
+            <PermissionAssignmentSection
+              :filters="assignmentFilters"
+              :organization-options="organizationOptions"
+              :user-columns="assignmentUserColumns"
+              :user-data-source="pagedAssignmentUsers"
+              :pagination="assignmentPagination"
+              :loading="loading.userOptions"
+              :row-selection="assignmentUserRowSelection"
+              :selected-users="selectedAssignmentUsers"
+              :role-options="roleCheckOptions"
+              :permission-options="permissionCheckOptions"
+              :permission-preview="assignmentPermissionPreview"
+              :assignment-form="permissionAssignmentForm"
+              :submit-loading="assignmentSubmitting"
+              @query="handleAssignmentQuery"
+              @reset="resetAssignmentFilters"
+              @table-change="handleAssignmentTableChange"
+              @save="submitPermissionAssignment"
+            />
+          </a-tab-pane>
+        </a-tabs>
       </a-tab-pane>
     </a-tabs>
 
@@ -129,15 +138,26 @@
       @close="roleModal.visible = false"
     />
 
-    <PermissionEditorModal
-      ref="permissionFormRef"
-      :state="permissionModal"
-      :rules="permissionRules"
-      :type-options="permissionTypeOptions"
-      :parent-options="permissionParentOptions"
-      @submit="submitPermission"
-      @close="permissionModal.visible = false"
-    />
+    <a-drawer
+      :open="logDrawerVisible"
+      title="系统管理操作日志"
+      width="960"
+      destroy-on-close
+      @close="closeLogDrawer"
+    >
+      <AdminLogsSection
+        :filters="logFilters"
+        :type-options="logTypeOptions"
+        :columns="logColumns"
+        :data-source="pagedLogs"
+        :pagination="logPagination"
+        :loading="loading.logs"
+        @refresh="loadLogs"
+        @query="handleLogQuery"
+        @reset="resetLogFilters"
+        @table-change="handleLogTableChange"
+      />
+    </a-drawer>
   </div>
 </template>
 
@@ -150,8 +170,7 @@ import AdminPageHeader from "../components/admin/AdminPageHeader.vue";
 import AdminStatsCards from "../components/admin/AdminStatsCards.vue";
 import OrganizationEditorModal from "../components/admin/OrganizationEditorModal.vue";
 import OrganizationManagementSection from "../components/admin/OrganizationManagementSection.vue";
-import PermissionEditorModal from "../components/admin/PermissionEditorModal.vue";
-import PermissionManagementSection from "../components/admin/PermissionManagementSection.vue";
+import PermissionAssignmentSection from "../components/admin/PermissionAssignmentSection.vue";
 import RoleEditorModal from "../components/admin/RoleEditorModal.vue";
 import RoleManagementSection from "../components/admin/RoleManagementSection.vue";
 import UserEditorModal from "../components/admin/UserEditorModal.vue";
@@ -161,11 +180,9 @@ import {
   batchSetAdminUserStatus,
   createAdminUser,
   createOrganization,
-  createPermission,
   createRole,
   deleteAdminUser,
   deleteOrganization,
-  deletePermission,
   deleteRole,
   fetchAdminLogs,
   fetchAdminOverview,
@@ -178,7 +195,6 @@ import {
   setAdminUserStatus,
   updateAdminUser,
   updateOrganization,
-  updatePermission,
   updateRole,
 } from "../api/admin";
 
@@ -188,26 +204,26 @@ const router = useRouter();
 const routeTabMap = {
   "/system/users": "users",
   "/system/organizations": "organizations",
-  "/system/roles": "roles",
   "/system/permissions": "permissions",
-  "/system/logs": "logs",
 };
 
 const tabRouteMap = {
   users: "/system/users",
   organizations: "/system/organizations",
-  roles: "/system/roles",
   permissions: "/system/permissions",
-  logs: "/system/logs",
 };
 
 const activeTab = ref("users");
+const permissionTab = ref("roles");
+const logDrawerVisible = ref(false);
+const assignmentSubmitting = ref(false);
 const error = ref("");
 const overview = reactive({
   stats: { userCount: 0, orgCount: 0, roleCount: 0, permissionCount: 0 },
 });
 const loading = reactive({
   users: false,
+  userOptions: false,
   organizations: false,
   roles: false,
   permissions: false,
@@ -223,32 +239,53 @@ const permissions = ref([]);
 const logs = ref([]);
 const selectedOrgId = ref(null);
 const selectedUserIds = ref([]);
+const selectedAssignmentUserIds = ref([]);
 
 const userFilters = reactive({ keyword: "", orgId: undefined, status: undefined });
 const orgFilters = reactive({ keyword: "" });
 const roleFilters = reactive({ keyword: "" });
-const permissionFilters = reactive({ keyword: "" });
+const assignmentFilters = reactive({ keyword: "", orgId: undefined });
+const logFilters = reactive({ operateUser: "", operateType: undefined, timeRange: [] });
 
-const userPagination = reactive({ current: 1, pageSize: 10, total: 0, showSizeChanger: true });
+const userPagination = reactive({
+  current: 1,
+  pageSize: 20,
+  total: 0,
+  showSizeChanger: true,
+  pageSizeOptions: ["10", "20", "50"],
+});
 const organizationPagination = reactive({
   current: 1,
-  pageSize: 10,
+  pageSize: 20,
   total: 0,
   showSizeChanger: true,
+  pageSizeOptions: ["10", "20", "50"],
 });
-const rolePagination = reactive({ current: 1, pageSize: 10, total: 0, showSizeChanger: true });
-const permissionPagination = reactive({
+const rolePagination = reactive({
   current: 1,
-  pageSize: 10,
+  pageSize: 20,
   total: 0,
   showSizeChanger: true,
+  pageSizeOptions: ["10", "20", "50"],
 });
-const logPagination = reactive({ current: 1, pageSize: 10, total: 0, showSizeChanger: true });
+const assignmentPagination = reactive({
+  current: 1,
+  pageSize: 20,
+  total: 0,
+  showSizeChanger: true,
+  pageSizeOptions: ["10", "20", "50"],
+});
+const logPagination = reactive({
+  current: 1,
+  pageSize: 20,
+  total: 0,
+  showSizeChanger: true,
+  pageSizeOptions: ["10", "20", "50"],
+});
 
 const userFormRef = ref();
 const orgFormRef = ref();
 const roleFormRef = ref();
-const permissionFormRef = ref();
 
 const userModal = reactive({
   visible: false,
@@ -289,16 +326,9 @@ const roleModal = reactive({
   },
 });
 
-const permissionModal = reactive({
-  visible: false,
-  mode: "create",
-  editId: null,
-  form: {
-    permName: "",
-    permCode: "",
-    permType: 1,
-    parentId: undefined,
-  },
+const permissionAssignmentForm = reactive({
+  roleIds: [],
+  directPermissionIds: [],
 });
 
 const userRules = {
@@ -318,21 +348,15 @@ const roleRules = {
   roleName: [{ required: true, message: "请输入角色名称", trigger: "blur" }],
 };
 
-const permissionRules = {
-  permName: [{ required: true, message: "请输入权限名称", trigger: "blur" }],
-  permCode: [{ required: true, message: "请输入权限编码", trigger: "blur" }],
-  permType: [{ required: true, message: "请选择权限类型", trigger: "change" }],
-};
-
 const userColumns = [
-  { title: "用户名", dataIndex: "username", key: "username" },
-  { title: "姓名", dataIndex: "realName", key: "realName" },
+  { title: "用户名", dataIndex: "username", key: "username", sorter: (a, b) => compareText(a.username, b.username) },
+  { title: "姓名", dataIndex: "realName", key: "realName", sorter: (a, b) => compareText(a.realName, b.realName) },
   { title: "手机号", dataIndex: "phone", key: "phone" },
   { title: "邮箱", dataIndex: "email", key: "email" },
-  { title: "所属组织", dataIndex: "orgName", key: "orgName" },
+  { title: "所属组织", dataIndex: "orgName", key: "orgName", sorter: (a, b) => compareText(a.orgName, b.orgName) },
   { title: "角色", key: "roles" },
-  { title: "状态", key: "status", width: 110 },
-  { title: "首次改密", key: "forceChangePassword", width: 100 },
+  { title: "状态", key: "status", width: 110, sorter: (a, b) => Number(a.status || 0) - Number(b.status || 0) },
+  { title: "创建时间", dataIndex: "createTime", key: "createTime", width: 180, sorter: (a, b) => compareDate(a.createTime, b.createTime) },
   { title: "操作", key: "actions", width: 240 },
 ];
 
@@ -345,6 +369,14 @@ const organizationColumns = [
   { title: "操作", key: "actions", width: 160 },
 ];
 
+const relatedUserColumns = [
+  { title: "用户名", dataIndex: "username", key: "username" },
+  { title: "姓名", dataIndex: "realName", key: "realName" },
+  { title: "手机号", dataIndex: "phone", key: "phone" },
+  { title: "角色", key: "roles" },
+  { title: "状态", key: "status", width: 110 },
+];
+
 const roleColumns = [
   { title: "角色名称", dataIndex: "roleName", key: "roleName" },
   { title: "角色描述", dataIndex: "roleDesc", key: "roleDesc" },
@@ -353,12 +385,12 @@ const roleColumns = [
   { title: "操作", key: "actions", width: 160 },
 ];
 
-const permissionColumns = [
-  { title: "权限名称", dataIndex: "permName", key: "permName" },
-  { title: "权限编码", dataIndex: "permCode", key: "permCode" },
-  { title: "权限类型", key: "permType", width: 120 },
-  { title: "父级权限", key: "parentName" },
-  { title: "操作", key: "actions", width: 160 },
+const assignmentUserColumns = [
+  { title: "用户名", dataIndex: "username", key: "username" },
+  { title: "姓名", dataIndex: "realName", key: "realName" },
+  { title: "所属组织", dataIndex: "orgName", key: "orgName" },
+  { title: "当前角色", key: "roles" },
+  { title: "状态", key: "status", width: 110 },
 ];
 
 const logColumns = [
@@ -370,18 +402,13 @@ const logColumns = [
   { title: "时间", dataIndex: "operateTime", key: "operateTime", width: 180 },
 ];
 
-const permissionTypeOptions = [
-  { label: "功能权限", value: 1 },
-  { label: "数据权限", value: 2 },
-];
-
 const userStatusFilterOptions = [
   { label: "启用", value: 1 },
   { label: "禁用", value: 0 },
 ];
 
 const statCards = computed(() => [
-  { label: "用户数", value: overview.stats.userCount, note: "平台账户总量" },
+  { label: "用户数", value: overview.stats.userCount, note: "平台账号总量" },
   { label: "组织数", value: overview.stats.orgCount, note: "医院后勤组织层级" },
   { label: "角色数", value: overview.stats.roleCount, note: "权限角色配置" },
   { label: "权限数", value: overview.stats.permissionCount, note: "功能与数据权限项" },
@@ -391,9 +418,7 @@ const currentCreateLabel = computed(() => {
   return {
     users: "新增用户",
     organizations: "新增组织",
-    roles: "新增角色",
-    permissions: "新增权限",
-    logs: "刷新日志",
+    permissions: "新增角色",
   }[activeTab.value] || "新增记录";
 });
 
@@ -422,15 +447,16 @@ const orgParentOptions = computed(() =>
     .map((item) => ({ label: item.orgName, value: item.id }))
 );
 
-const permissionParentOptions = computed(() =>
-  permissions.value
-    .filter((item) => item.id !== permissionModal.editId)
-    .map((item) => ({ label: item.permName, value: item.id }))
-);
-
 const enabledUsers = computed(() => userOptions.value.filter((item) => item.status === 1));
 const organizationTreeData = computed(() => mapOrgTree(orgTree.value));
 const selectedOrgKeys = computed(() => (selectedOrgId.value ? [selectedOrgId.value] : []));
+const selectedOrgName = computed(
+  () => organizations.value.find((item) => item.id === selectedOrgId.value)?.orgName || ""
+);
+
+const selectedOrgUsers = computed(() =>
+  userOptions.value.filter((item) => item.orgId === selectedOrgId.value)
+);
 
 const filteredOrganizations = computed(() => {
   const keyword = (orgFilters.keyword || "").trim().toLowerCase();
@@ -454,21 +480,85 @@ const filteredRoles = computed(() => {
   const rows = !keyword
     ? roles.value
     : roles.value.filter((item) =>
-        [item.roleName, item.roleDesc].join(" ").toLowerCase().includes(keyword)
+        [item.roleName, item.roleDesc, ...(item.permissionNames || [])]
+          .join(" ")
+          .toLowerCase()
+          .includes(keyword)
       );
   rolePagination.total = rows.length;
   return rows;
 });
 
-const filteredPermissions = computed(() => {
-  const keyword = (permissionFilters.keyword || "").trim().toLowerCase();
-  const rows = !keyword
-    ? permissions.value
-    : permissions.value.filter((item) =>
-        [item.permName, item.permCode].join(" ").toLowerCase().includes(keyword)
-      );
-  permissionPagination.total = rows.length;
+const filteredAssignmentUsers = computed(() => {
+  const keyword = (assignmentFilters.keyword || "").trim().toLowerCase();
+  const orgId = assignmentFilters.orgId ? Number(assignmentFilters.orgId) : null;
+  let rows = userOptions.value;
+  if (orgId) {
+    rows = rows.filter((item) => item.orgId === orgId);
+  }
+  if (keyword) {
+    rows = rows.filter((item) =>
+      [item.username, item.realName, item.phone, item.email, item.orgName]
+        .join(" ")
+        .toLowerCase()
+        .includes(keyword)
+    );
+  }
+  assignmentPagination.total = rows.length;
   return rows;
+});
+
+const filteredLogs = computed(() => {
+  const operateUser = (logFilters.operateUser || "").trim().toLowerCase();
+  const operateType = logFilters.operateType;
+  const [start, end] = Array.isArray(logFilters.timeRange) ? logFilters.timeRange : [];
+
+  const rows = logs.value.filter((item) => {
+    if (operateUser && !String(item.operateUser || "").toLowerCase().includes(operateUser)) {
+      return false;
+    }
+    if (operateType && item.operateType !== operateType) {
+      return false;
+    }
+    if (start && end) {
+      const time = new Date(item.operateTime).getTime();
+      const startTime = typeof start.valueOf === "function" ? start.valueOf() : new Date(start).getTime();
+      const endTime = typeof end.valueOf === "function" ? end.valueOf() : new Date(end).getTime();
+      if (time < startTime || time > endTime) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  logPagination.total = rows.length;
+  return rows;
+});
+
+const selectedAssignmentUsers = computed(() =>
+  userOptions.value.filter((item) => selectedAssignmentUserIds.value.includes(item.id))
+);
+
+const assignmentPermissionPreview = computed(() => {
+  const permissionIdSet = new Set();
+  const targetRoleIds = normalizeIds(permissionAssignmentForm.roleIds);
+  const directPermissionIds = normalizeIds(permissionAssignmentForm.directPermissionIds);
+
+  roles.value.forEach((role) => {
+    if (!targetRoleIds.includes(role.id)) return;
+    (role.permissionIds || []).forEach((permissionId) => permissionIdSet.add(Number(permissionId)));
+  });
+
+  directPermissionIds.forEach((permissionId) => permissionIdSet.add(Number(permissionId)));
+
+  return permissions.value.filter((item) => permissionIdSet.has(Number(item.id)));
+});
+
+const logTypeOptions = computed(() => {
+  return [...new Set(logs.value.map((item) => item.operateType).filter(Boolean))].map((item) => ({
+    label: item,
+    value: item,
+  }));
 });
 
 const pagedUsers = computed(() => {
@@ -478,16 +568,20 @@ const pagedUsers = computed(() => {
 
 const pagedOrganizations = computed(() => paginate(filteredOrganizations.value, organizationPagination));
 const pagedRoles = computed(() => paginate(filteredRoles.value, rolePagination));
-const pagedPermissions = computed(() => paginate(filteredPermissions.value, permissionPagination));
-const pagedLogs = computed(() => {
-  logPagination.total = logs.value.length;
-  return paginate(logs.value, logPagination);
-});
+const pagedAssignmentUsers = computed(() => paginate(filteredAssignmentUsers.value, assignmentPagination));
+const pagedLogs = computed(() => paginate(filteredLogs.value, logPagination));
 
 const userRowSelection = computed(() => ({
   selectedRowKeys: selectedUserIds.value,
   onChange: (keys) => {
     selectedUserIds.value = keys;
+  },
+}));
+
+const assignmentUserRowSelection = computed(() => ({
+  selectedRowKeys: selectedAssignmentUserIds.value,
+  onChange: (keys) => {
+    selectedAssignmentUserIds.value = keys.map(Number);
   },
 }));
 
@@ -508,16 +602,24 @@ function normalizeIds(values) {
   return (values || []).map(Number);
 }
 
+function compareText(left, right) {
+  return String(left || "").localeCompare(String(right || ""), "zh-CN");
+}
+
+function compareDate(left, right) {
+  return new Date(left || 0).getTime() - new Date(right || 0).getTime();
+}
+
 function orgParentName(parentId) {
   return organizations.value.find((item) => item.id === parentId)?.orgName || "-";
 }
 
-function permissionParentName(parentId) {
-  return permissions.value.find((item) => item.id === parentId)?.permName || "-";
-}
-
 function syncTabWithRoute() {
   activeTab.value = routeTabMap[route.path] || "users";
+}
+
+function syncPermissionViewWithRoute() {
+  permissionTab.value = route.query.tab === "assignment" ? "assignment" : "roles";
 }
 
 function handleTabChange(tabKey) {
@@ -527,12 +629,27 @@ function handleTabChange(tabKey) {
   }
 }
 
+function handlePermissionTabChange(tabKey) {
+  permissionTab.value = tabKey;
+}
+
 function openCurrentModal() {
   if (activeTab.value === "users") return openUserModal();
   if (activeTab.value === "organizations") return openOrgModal();
-  if (activeTab.value === "roles") return openRoleModal();
-  if (activeTab.value === "permissions") return openPermissionModal();
-  return loadLogs();
+  return openRoleModal();
+}
+
+function openLogDrawer() {
+  logDrawerVisible.value = true;
+}
+
+function closeLogDrawer() {
+  logDrawerVisible.value = false;
+  if (route.query.panel === "logs") {
+    const nextQuery = { ...route.query };
+    delete nextQuery.panel;
+    router.replace({ path: route.path, query: nextQuery });
+  }
 }
 
 function handleUserTableChange(pagination) {
@@ -550,9 +667,9 @@ function handleRoleTableChange(pagination) {
   rolePagination.pageSize = pagination.pageSize;
 }
 
-function handlePermissionTableChange(pagination) {
-  permissionPagination.current = pagination.current;
-  permissionPagination.pageSize = pagination.pageSize;
+function handleAssignmentTableChange(pagination) {
+  assignmentPagination.current = pagination.current;
+  assignmentPagination.pageSize = pagination.pageSize;
 }
 
 function handleLogTableChange(pagination) {
@@ -571,6 +688,58 @@ function resetUserFilters() {
   userFilters.status = undefined;
   userPagination.current = 1;
   loadUsers();
+}
+
+function handleAssignmentQuery() {
+  assignmentPagination.current = 1;
+}
+
+function resetAssignmentFilters() {
+  assignmentFilters.keyword = "";
+  assignmentFilters.orgId = undefined;
+  assignmentPagination.current = 1;
+}
+
+function handleLogQuery() {
+  logPagination.current = 1;
+}
+
+function resetLogFilters() {
+  logFilters.operateUser = "";
+  logFilters.operateType = undefined;
+  logFilters.timeRange = [];
+  logPagination.current = 1;
+}
+
+function syncAssignmentRoles() {
+  const targetUsers = selectedAssignmentUsers.value;
+  if (!targetUsers.length) {
+    permissionAssignmentForm.roleIds = [];
+    permissionAssignmentForm.directPermissionIds = [];
+    return;
+  }
+  if (targetUsers.length === 1) {
+    permissionAssignmentForm.roleIds = [...(targetUsers[0].roleIds || [])];
+    permissionAssignmentForm.directPermissionIds = [...(targetUsers[0].directPermissionIds || [])];
+    return;
+  }
+
+  const sharedRoleIds = targetUsers
+    .slice(1)
+    .reduce(
+      (result, user) => result.filter((roleId) => (user.roleIds || []).includes(roleId)),
+      [...(targetUsers[0].roleIds || [])]
+    );
+  const sharedDirectPermissionIds = targetUsers
+    .slice(1)
+    .reduce(
+      (result, user) =>
+        result.filter((permissionId) => (user.directPermissionIds || []).includes(permissionId)),
+      [...(targetUsers[0].directPermissionIds || [])]
+    );
+
+  permissionAssignmentForm.roleIds = sharedRoleIds;
+  permissionAssignmentForm.directPermissionIds = sharedDirectPermissionIds;
 }
 
 async function loadOverview() {
@@ -594,7 +763,12 @@ async function loadUsers() {
 }
 
 async function loadUserOptions() {
-  userOptions.value = await fetchAdminUsers();
+  loading.userOptions = true;
+  try {
+    userOptions.value = await fetchAdminUsers();
+  } finally {
+    loading.userOptions = false;
+  }
 }
 
 async function loadOrganizations() {
@@ -622,7 +796,6 @@ async function loadPermissions() {
   loading.permissions = true;
   try {
     permissions.value = await fetchPermissions();
-    permissionPagination.current = 1;
   } finally {
     loading.permissions = false;
   }
@@ -695,60 +868,92 @@ async function submitUser() {
   }
 }
 
-async function changeUserStatus(user) {
-  error.value = "";
-  try {
-    await setAdminUserStatus(user.id, user.status === 1 ? 0 : 1);
-    message.success("用户状态已更新");
-    await loadAll();
-  } catch (err) {
-    error.value = err.message;
-  }
+function changeUserStatus(user) {
+  const nextStatus = user.status === 1 ? 0 : 1;
+  const nextLabel = nextStatus === 1 ? "启用" : "禁用";
+
+  Modal.confirm({
+    title: `确认${nextLabel}该用户？`,
+    content: `${nextLabel}后会立即更新账号状态并写入操作日志。`,
+    async onOk() {
+      error.value = "";
+      try {
+        await setAdminUserStatus(user.id, nextStatus);
+        message.success(`用户已${nextLabel}`);
+        await loadAll();
+      } catch (err) {
+        error.value = err.message;
+      }
+    },
+  });
 }
 
-async function batchChangeStatus(status) {
-  error.value = "";
-  try {
-    await batchSetAdminUserStatus(selectedUserIds.value, status);
-    message.success(status === 1 ? "批量启用成功" : "批量禁用成功");
-    await loadAll();
-  } catch (err) {
-    error.value = err.message;
+function batchChangeStatus(status) {
+  const label = status === 1 ? "启用" : "禁用";
+  if (!selectedUserIds.value.length) {
+    message.warning("请先勾选用户");
+    return;
   }
+
+  Modal.confirm({
+    title: `确认批量${label}所选用户？`,
+    content: `本次将处理 ${selectedUserIds.value.length} 个账号，操作后立即生效。`,
+    async onOk() {
+      error.value = "";
+      try {
+        await batchSetAdminUserStatus(selectedUserIds.value, status);
+        message.success(`批量${label}成功`);
+        await loadAll();
+      } catch (err) {
+        error.value = err.message;
+      }
+    },
+  });
 }
 
-async function resetSinglePassword(id) {
-  error.value = "";
-  try {
-    const result = await resetAdminUserPassword(id);
-    Modal.success({
-      title: "密码已重置",
-      content: `默认密码：${result.defaultPassword}`,
-    });
-    await loadAll();
-  } catch (err) {
-    error.value = err.message;
-  }
+function resetSinglePassword(id) {
+  Modal.confirm({
+    title: "确认重置该用户密码？",
+    content: "重置后将恢复为系统默认密码，并要求用户首次登录修改。",
+    async onOk() {
+      error.value = "";
+      try {
+        await resetAdminUserPassword(id);
+        message.success("密码已重置为默认密码，用户需首次登录修改");
+        await loadAll();
+      } catch (err) {
+        error.value = err.message;
+      }
+    },
+  });
 }
 
-async function batchResetPassword() {
-  error.value = "";
-  try {
-    const result = await batchResetAdminUserPassword(selectedUserIds.value);
-    Modal.success({
-      title: "批量重置完成",
-      content: `默认密码：${result.defaultPassword}`,
-    });
-    await loadAll();
-  } catch (err) {
-    error.value = err.message;
+function batchResetPassword() {
+  if (!selectedUserIds.value.length) {
+    message.warning("请先勾选用户");
+    return;
   }
+
+  Modal.confirm({
+    title: "确认批量重置密码？",
+    content: `本次将重置 ${selectedUserIds.value.length} 个账号的密码，并要求首次登录修改。`,
+    async onOk() {
+      error.value = "";
+      try {
+        await batchResetAdminUserPassword(selectedUserIds.value);
+        message.success("批量密码重置成功，所选用户需首次登录修改");
+        await loadAll();
+      } catch (err) {
+        error.value = err.message;
+      }
+    },
+  });
 }
 
 function removeUser(id) {
   Modal.confirm({
     title: "确认删除该用户？",
-    content: "删除后会保留历史记录，但该账户将无法继续使用。",
+    content: "删除后会保留历史记录，但该账号将无法继续使用。",
     async onOk() {
       error.value = "";
       try {
@@ -802,7 +1007,7 @@ async function submitOrganization() {
 function removeOrganization(id) {
   Modal.confirm({
     title: "确认删除该组织？",
-    content: "请先确认该组织没有未处理的关联业务。",
+    content: "请先确认该组织没有关联用户和子组织，再执行删除。",
     async onOk() {
       error.value = "";
       try {
@@ -853,6 +1058,7 @@ async function submitRole() {
 function removeRole(id) {
   Modal.confirm({
     title: "确认删除该角色？",
+    content: "删除前请先确认该角色已解除与用户的关联。",
     async onOk() {
       error.value = "";
       try {
@@ -866,59 +1072,48 @@ function removeRole(id) {
   });
 }
 
-function openPermissionModal(permission = null) {
-  permissionModal.visible = true;
-  permissionModal.mode = permission ? "edit" : "create";
-  permissionModal.editId = permission?.id || null;
-  permissionModal.form = {
-    permName: permission?.permName || "",
-    permCode: permission?.permCode || "",
-    permType: permission?.permType || 1,
-    parentId: permission?.parentId || undefined,
-  };
-}
-
-async function submitPermission() {
-  error.value = "";
-  try {
-    await permissionFormRef.value?.validate();
-    const payload = {
-      ...permissionModal.form,
-      parentId: permissionModal.form.parentId ? Number(permissionModal.form.parentId) : null,
-      permType: Number(permissionModal.form.permType),
-    };
-    if (permissionModal.mode === "create") {
-      await createPermission(payload);
-      message.success("权限创建成功");
-    } else {
-      await updatePermission(permissionModal.editId, payload);
-      message.success("权限更新成功");
-    }
-    permissionModal.visible = false;
-    await loadAll();
-  } catch (err) {
-    if (err?.errorFields) return;
-    error.value = err.message;
+async function submitPermissionAssignment() {
+  if (!selectedAssignmentUsers.value.length) {
+    message.warning("请先选择需要分配权限的用户");
+    return;
   }
-}
 
-function removePermission(id) {
-  Modal.confirm({
-    title: "确认删除该权限？",
-    async onOk() {
-      error.value = "";
-      try {
-        await deletePermission(id);
-        message.success("权限已删除");
-        await loadAll();
-      } catch (err) {
-        error.value = err.message;
-      }
-    },
-  });
-}
+  const targetRoleIds = normalizeIds(permissionAssignmentForm.roleIds);
+  const directPermissionIds = normalizeIds(permissionAssignmentForm.directPermissionIds);
+  const userCount = selectedAssignmentUsers.value.length;
 
-onMounted(loadAll);
+  const executeSubmit = async () => {
+    assignmentSubmitting.value = true;
+    error.value = "";
+    try {
+      await Promise.all(
+        selectedAssignmentUsers.value.map((user) =>
+          updateAdminUser(user.id, {
+            roleIds: targetRoleIds,
+            directPermissionIds,
+          })
+        )
+      );
+      message.success(userCount > 1 ? "批量角色分配已生效" : "权限分配已生效");
+      await loadAll();
+    } catch (err) {
+      error.value = err.message;
+    } finally {
+      assignmentSubmitting.value = false;
+    }
+  };
+
+  if (userCount > 1) {
+    Modal.confirm({
+      title: "确认批量更新所选用户角色？",
+      content: "保存后所选用户的权限会按照角色重新汇总并立即生效。",
+      onOk: executeSubmit,
+    });
+    return;
+  }
+
+  await executeSubmit();
+}
 
 watch(
   () => route.path,
@@ -927,4 +1122,32 @@ watch(
   },
   { immediate: true }
 );
+
+watch(
+  () => route.query.tab,
+  () => {
+    syncPermissionViewWithRoute();
+  },
+  { immediate: true }
+);
+
+watch(
+  () => route.query.panel,
+  (value) => {
+    if (value === "logs") {
+      logDrawerVisible.value = true;
+    }
+  },
+  { immediate: true }
+);
+
+watch(
+  () => selectedAssignmentUsers.value.map((item) => `${item.id}:${(item.roleIds || []).join(",")}`).join("|"),
+  () => {
+    syncAssignmentRoles();
+  },
+  { immediate: true }
+);
+
+onMounted(loadAll);
 </script>

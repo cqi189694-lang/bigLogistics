@@ -5,6 +5,7 @@ import defineSysUser from "./SysUser.js";
 import defineSysRole from "./SysRole.js";
 import defineSysPermission from "./SysPermission.js";
 import defineSysUserRole from "./SysUserRole.js";
+import defineSysUserPerm from "./SysUserPerm.js";
 import defineSysRolePerm from "./SysRolePerm.js";
 import defineSysOperationLog from "./SysOperationLog.js";
 import defineEnterpriseArchive from "./EnterpriseArchive.js";
@@ -80,6 +81,7 @@ export function initModels() {
   models.SysRole = defineSysRole(sequelize);
   models.SysPermission = defineSysPermission(sequelize);
   models.SysUserRole = defineSysUserRole(sequelize);
+  models.SysUserPerm = defineSysUserPerm(sequelize);
   models.SysRolePerm = defineSysRolePerm(sequelize);
   models.SysOperationLog = defineSysOperationLog(sequelize);
   models.EnterpriseArchive = defineEnterpriseArchive(sequelize);
@@ -148,6 +150,8 @@ export function applyAssociations(models) {
   models.SysOrg.belongsTo(models.SysUser, { foreignKey: "leader_id", as: "leader" });
   models.SysUserRole.belongsTo(models.SysUser, { foreignKey: "user_id", as: "user" });
   models.SysUserRole.belongsTo(models.SysRole, { foreignKey: "role_id", as: "role" });
+  models.SysUserPerm.belongsTo(models.SysUser, { foreignKey: "user_id", as: "user" });
+  models.SysUserPerm.belongsTo(models.SysPermission, { foreignKey: "perm_id", as: "permission" });
   models.SysRolePerm.belongsTo(models.SysRole, { foreignKey: "role_id", as: "role" });
   models.SysRolePerm.belongsTo(models.SysPermission, { foreignKey: "perm_id", as: "permission" });
   models.MaterialCategory.belongsTo(models.MaterialCategory, { foreignKey: "parent_id", as: "parent" });

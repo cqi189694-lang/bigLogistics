@@ -3,11 +3,13 @@ import {
   createOrder,
   deleteOrder,
   deleteWarningConfig,
+  downloadTemplate,
   exportOrders,
   getBusinessLogs,
   getBusinessOverview,
   getModuleWorkflow,
   getOrderDetail,
+  getPrintTemplates,
   getOrderTimeline,
   handleWarningRecord,
   listOrders,
@@ -21,6 +23,7 @@ import {
   runWarningScan,
   saveModuleWorkflow,
   saveWarningConfig,
+  printOrders,
   submitOrder,
   updateOrder,
 } from "../services/businessService.js";
@@ -125,6 +128,30 @@ export async function timelineController(req, res, next) {
 export async function exportOrdersController(req, res, next) {
   try {
     res.json(success(await exportOrders(req.params.moduleKey, req.query)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getPrintTemplatesController(req, res, next) {
+  try {
+    res.json(success(await getPrintTemplates(req.params.moduleKey)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function printOrdersController(req, res, next) {
+  try {
+    res.json(success(await printOrders(req.params.moduleKey, req.body), "print preview generated"));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function downloadTemplateController(req, res, next) {
+  try {
+    res.json(success(await downloadTemplate(req.params.moduleKey, req.query)));
   } catch (error) {
     next(error);
   }

@@ -1,13 +1,12 @@
 import { createRouter, createWebHistory } from "vue-router";
 import DashboardPage from "../pages/DashboardPage.vue";
-import ModuleCenterPage from "../pages/ModuleCenterPage.vue";
+import MasterDataPage from "../pages/MasterDataPage.vue";
 import OperationsPage from "../pages/OperationsPage.vue";
 import ReportCenterPage from "../pages/ReportCenterPage.vue";
 import UserPage from "../pages/UserPage.vue";
 
 const routes = [
   { path: "/", redirect: "/home/dashboard" },
-
   {
     path: "/home/dashboard",
     name: "home-dashboard",
@@ -15,10 +14,9 @@ const routes = [
     meta: {
       section: "home",
       title: "系统看板",
-      subtitle: "聚合平台概览、核心指标、快捷入口与关键业务提醒",
+      subtitle: "聚合平台总览、核心指标、快捷入口与关键业务提醒",
     },
   },
-
   {
     path: "/system/users",
     name: "system-users",
@@ -36,17 +34,7 @@ const routes = [
     meta: {
       section: "system",
       title: "组织管理",
-      subtitle: "通过组织树与详情列表维护医院后勤组织结构",
-    },
-  },
-  {
-    path: "/system/roles",
-    name: "system-roles",
-    component: UserPage,
-    meta: {
-      section: "system",
-      title: "角色管理",
-      subtitle: "维护角色定义、描述与角色权限范围",
+      subtitle: "通过组织树、详情列表与关联用户维护后勤组织结构",
     },
   },
   {
@@ -56,24 +44,24 @@ const routes = [
     meta: {
       section: "system",
       title: "权限管理",
-      subtitle: "维护功能权限、数据权限及权限层级结构",
+      subtitle: "围绕角色定义与权限分配完成系统权限控制",
     },
+  },
+  {
+    path: "/system/roles",
+    redirect: "/system/permissions",
   },
   {
     path: "/system/logs",
-    name: "system-logs",
-    component: UserPage,
-    meta: {
-      section: "system",
-      title: "操作日志",
-      subtitle: "查看用户、组织、角色、权限相关操作日志",
+    redirect: {
+      path: "/system/permissions",
+      query: { panel: "logs" },
     },
   },
-
   {
     path: "/master-data/suppliers",
     name: "master-suppliers",
-    component: ModuleCenterPage,
+    component: MasterDataPage,
     meta: {
       section: "master-data",
       title: "供应商管理",
@@ -83,7 +71,7 @@ const routes = [
   {
     path: "/master-data/manufacturers",
     name: "master-manufacturers",
-    component: ModuleCenterPage,
+    component: MasterDataPage,
     meta: {
       section: "master-data",
       title: "生产厂商管理",
@@ -93,7 +81,7 @@ const routes = [
   {
     path: "/master-data/material-categories",
     name: "master-material-categories",
-    component: ModuleCenterPage,
+    component: MasterDataPage,
     meta: {
       section: "master-data",
       title: "物资分类",
@@ -103,7 +91,7 @@ const routes = [
   {
     path: "/master-data/materials",
     name: "master-materials",
-    component: ModuleCenterPage,
+    component: MasterDataPage,
     meta: {
       section: "master-data",
       title: "物资档案",
@@ -113,7 +101,7 @@ const routes = [
   {
     path: "/master-data/supply-catalog",
     name: "master-supply-catalog",
-    component: ModuleCenterPage,
+    component: MasterDataPage,
     meta: {
       section: "master-data",
       title: "物资供货目录",
@@ -123,7 +111,7 @@ const routes = [
   {
     path: "/master-data/warehouses",
     name: "master-warehouses",
-    component: ModuleCenterPage,
+    component: MasterDataPage,
     meta: {
       section: "master-data",
       title: "库房档案",
@@ -133,7 +121,7 @@ const routes = [
   {
     path: "/master-data/dictionaries",
     name: "master-dictionaries",
-    component: ModuleCenterPage,
+    component: MasterDataPage,
     meta: {
       section: "master-data",
       title: "基础字典",
@@ -143,14 +131,13 @@ const routes = [
   {
     path: "/master-data/inventory-periods",
     name: "master-inventory-periods",
-    component: ModuleCenterPage,
+    component: MasterDataPage,
     meta: {
       section: "master-data",
       title: "库存期字典",
       subtitle: "维护期初数据、会计期间与单据号规则配置",
     },
   },
-
   {
     path: "/operations/purchase-orders",
     name: "operations-purchase-orders",
@@ -231,7 +218,6 @@ const routes = [
       subtitle: "处理报溢单、原因维护、审批流与模板打印",
     },
   },
-
   {
     path: "/warehouse/overview",
     name: "warehouse-overview",
@@ -272,7 +258,6 @@ const routes = [
       subtitle: "维护预警配置、查看预警记录与处理结果",
     },
   },
-
   {
     path: "/reports/financial",
     name: "reports-financial",

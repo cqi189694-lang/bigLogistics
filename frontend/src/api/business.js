@@ -52,6 +52,18 @@ export function exportBusinessOrders(moduleKey, params = {}) {
   return http.get(`/business/${moduleKey}/export/file`, { params });
 }
 
+export function fetchBusinessPrintTemplates(moduleKey) {
+  return http.get(`/business/${moduleKey}/print/templates`);
+}
+
+export function printBusinessOrders(moduleKey, payload = {}) {
+  return http.post(`/business/${moduleKey}/print`, payload);
+}
+
+export function downloadBusinessTemplate(moduleKey, params = {}) {
+  return http.get(`/business/${moduleKey}/template/file`, { params });
+}
+
 export function fetchBusinessLogs() {
   return http.get("/business/logs");
 }

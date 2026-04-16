@@ -9,6 +9,7 @@ const {
   SysRole,
   SysPermission,
   SysUserRole,
+  SysUserPerm,
   SysRolePerm,
   SysOperationLog,
 } = models;
@@ -197,6 +198,37 @@ async function getPermissionMaps(roleIds) {
   return { permissionIdsByRoleId, permissionsByRoleId };
 }
 
+async function getDirectPermissionBindings(userIds) {
+  if (!userIds.length) {
+    return { directPermissionIdsByUserId: new Map(), directPermissionsByUserId: new Map() };
+  }
+
+  const bindings = await SysUserPerm.findAll({
+    where: { user_id: userIds },
+    include: [
+      {
+        model: SysPermission,
+        as: "permission",
+        where: { delete_flag: 0 },
+        required: false,
+      },
+    ],
+  });
+
+  const directPermissionIdsByUserId = new Map();
+  const directPermissionsByUserId = new Map();
+
+  for (const binding of bindings) {
+    const userId = binding.user_id;
+    if (!directPermissionIdsByUserId.has(userId)) directPermissionIdsByUserId.set(userId, []);
+    if (!directPermissionsByUserId.has(userId)) directPermissionsByUserId.set(userId, []);
+    directPermissionIdsByUserId.get(userId).push(binding.perm_id);
+    if (binding.permission) directPermissionsByUserId.get(userId).push(binding.permission);
+  }
+
+  return { directPermissionIdsByUserId, directPermissionsByUserId };
+}
+
 async function enrichUsers(users) {
   if (!users.length) return [];
 
@@ -205,16 +237,28 @@ async function enrichUsers(users) {
   const orgById = new Map(orgs.map((item) => [item.id, item]));
 
   const { roleIdsByUserId, rolesByUserId } = await getRoleBindings(users.map((item) => item.id));
+  const { directPermissionIdsByUserId, directPermissionsByUserId } = await getDirectPermissionBindings(
+    users.map((item) => item.id)
+  );
   const allRoleIds = [...new Set([...roleIdsByUserId.values()].flat())];
   const { permissionIdsByRoleId, permissionsByRoleId } = await getPermissionMaps(allRoleIds);
 
   return users.map((user) => {
     const roles = rolesByUserId.get(user.id) || [];
     const roleIds = roleIdsByUserId.get(user.id) || [];
-    const permissionIds = [...new Set(roleIds.flatMap((roleId) => permissionIdsByRoleId.get(roleId) || []))];
+    const directPermissionIds = directPermissionIdsByUserId.get(user.id) || [];
+    const permissionIds = [
+      ...new Set([
+        ...roleIds.flatMap((roleId) => permissionIdsByRoleId.get(roleId) || []),
+        ...directPermissionIds,
+      ]),
+    ];
     const permissionCodes = [
       ...new Set(
-        roleIds.flatMap((roleId) => (permissionsByRoleId.get(roleId) || []).map((item) => item.perm_code))
+        [
+          ...roleIds.flatMap((roleId) => (permissionsByRoleId.get(roleId) || []).map((item) => item.perm_code)),
+          ...(directPermissionsByUserId.get(user.id) || []).map((item) => item.perm_code),
+        ]
       ),
     ];
 
@@ -228,7 +272,7 @@ async function enrichUsers(users) {
       orgName: orgById.get(user.org_id)?.org_name || "",
       roleIds,
       roleNames: roles.map((item) => item.role_name),
-      directPermissionIds: [],
+      directPermissionIds,
       permissionIds,
       permissionCodes,
       status: user.status,
@@ -380,11 +424,22 @@ export async function createUserService(payload) {
     );
 
     const roleIds = (payload.roleIds || []).map(Number);
+    const directPermissionIds = (payload.directPermissionIds || []).map(Number);
     if (roleIds.length) {
       await SysUserRole.bulkCreate(
         roleIds.map((roleId) => ({
           user_id: user.id,
           role_id: roleId,
+          create_time: now(),
+        })),
+        { transaction }
+      );
+    }
+    if (directPermissionIds.length) {
+      await SysUserPerm.bulkCreate(
+        directPermissionIds.map((permId) => ({
+          user_id: user.id,
+          perm_id: permId,
           create_time: now(),
         })),
         { transaction }
@@ -436,8 +491,10 @@ export async function updateUserService(id, payload) {
     }
 
     const roleIds = payload.roleIds ? payload.roleIds.map(Number) : null;
+    const directPermissionIds =
+      payload.directPermissionIds !== undefined ? payload.directPermissionIds.map(Number) : null;
     await ensureRoleIds(roleIds || [], transaction);
-    await ensurePermissionIds((payload.directPermissionIds || []).map(Number), transaction);
+    await ensurePermissionIds(directPermissionIds || [], transaction);
 
     user.real_name = payload.realName?.trim() || user.real_name;
     user.phone = payload.phone?.trim() ?? user.phone;
@@ -452,6 +509,19 @@ export async function updateUserService(id, payload) {
           roleIds.map((roleId) => ({
             user_id: user.id,
             role_id: roleId,
+            create_time: now(),
+          })),
+          { transaction }
+        );
+      }
+    }
+    if (directPermissionIds) {
+      await SysUserPerm.destroy({ where: { user_id: user.id }, transaction });
+      if (directPermissionIds.length) {
+        await SysUserPerm.bulkCreate(
+          directPermissionIds.map((permId) => ({
+            user_id: user.id,
+            perm_id: permId,
             create_time: now(),
           })),
           { transaction }
@@ -577,6 +647,7 @@ export async function deleteUserService(id, payload = {}) {
     user.update_time = now();
     await user.save({ transaction });
     await SysUserRole.destroy({ where: { user_id: user.id }, transaction });
+    await SysUserPerm.destroy({ where: { user_id: user.id }, transaction });
 
     await logOperation(
       {
@@ -1159,11 +1230,12 @@ export async function deletePermissionService(id, payload = {}) {
     });
     if (!permission) throw new HttpError(404, "权限不存在");
 
-    const [inRole, hasChildren] = await Promise.all([
+    const [inRole, inUser, hasChildren] = await Promise.all([
       SysRolePerm.count({ where: { perm_id: permission.id }, transaction }),
+      SysUserPerm.count({ where: { perm_id: permission.id }, transaction }),
       SysPermission.count({ where: { parent_id: permission.id, delete_flag: 0 }, transaction }),
     ]);
-    if (inRole || hasChildren) {
+    if (inRole || inUser || hasChildren) {
       throw new HttpError(400, "所选权限无效，请重新选择");
     }
 

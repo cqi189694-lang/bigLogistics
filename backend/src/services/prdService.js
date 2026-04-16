@@ -283,8 +283,7 @@ export async function exportModuleData(moduleKey, query = {}) {
 
 export async function printModuleData(moduleKey, payload = {}) {
   ensureModule(moduleKey);
-  const db = await readDb();
-  const templates = (db.templates[moduleKey] || []).filter((t) => t.deleteFlag !== 1);
+  const templates = await listTemplates(moduleKey);
   const chosen = templates.find((t) => Number(t.id) === Number(payload.templateId)) || templates.find((t) => t.isDefault === 1) || null;
   return {
     moduleKey,
@@ -766,6 +765,52 @@ export async function stockWarningScan() {
 
 export async function runSpecialOperation(moduleKey, operation, payload = {}) {
   ensureModule(moduleKey);
+
+  if (operation === "import" && hasDirectModule(moduleKey)) {
+    const rows = Array.isArray(payload.rows) ? payload.rows : [];
+    const created = [];
+    for (const row of rows) {
+      created.push(await createDirectModuleRecord(moduleKey, row));
+    }
+    return { operation, count: created.length, created };
+  }
+
+  if (operation === "clone" && moduleKey === "material-master") {
+    const source = await getDirectModuleRecord(moduleKey, payload.sourceId);
+    if (!source) throw new HttpError(404, "Source record not found");
+    const created = await createDirectModuleRecord(moduleKey, {
+      code: `${source.code || codePrefix(moduleKey)}-CLONE-${Date.now()}`,
+      name: `${source.name || "物资"}-克隆`,
+      status: source.status ?? 1,
+      specification: source.raw?.specification || "",
+      unit: source.raw?.unit || "",
+      categoryId: source.raw?.category_id ?? null,
+      referencePrice: source.raw?.reference_price ?? 0,
+      manufacturerCode: source.raw?.manufacturer_code || "",
+      remark: source.raw?.remark || "",
+    });
+    return { operation, cloned: created };
+  }
+
+  if (operation === "batch-generate-periods" && moduleKey === "accounting-periods") {
+    const year = Number(payload.year || new Date().getFullYear());
+    const generated = [];
+    for (let month = 1; month <= 12; month += 1) {
+      const periodCode = `${year}${String(month).padStart(2, "0")}`;
+      generated.push(
+        await createDirectModuleRecord(moduleKey, {
+          code: periodCode,
+          startDate: `${year}-${String(month).padStart(2, "0")}-01`,
+          endDate: `${year}-${String(month).padStart(2, "0")}-28`,
+          status: 1,
+          bizStatus: "generated",
+          remark: `系统批量生成 ${periodCode}`,
+        })
+      );
+    }
+    return { operation, year, count: generated.length, generated };
+  }
+
   const db = await readDb();
 
   if (operation === "import") {
@@ -817,32 +862,6 @@ export async function runSpecialOperation(moduleKey, operation, payload = {}) {
     const prefix = payload.prefix || "DOC";
     const serial = String(payload.serial || 1).padStart(4, "0");
     return { operation, preview: `${prefix}-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${serial}` };
-  }
-
-  if (operation === "batch-generate-periods" && moduleKey === "accounting-periods") {
-    const year = Number(payload.year || new Date().getFullYear());
-    const bucket = db.records[moduleKey] || [];
-    const generated = [];
-    for (let m = 1; m <= 12; m += 1) {
-      const id = nextId(bucket);
-      const period = {
-        id,
-        code: `${year}${String(m).padStart(2, "0")}`,
-        name: `${year}-${String(m).padStart(2, "0")}`,
-        startDate: `${year}-${String(m).padStart(2, "0")}-01`,
-        endDate: `${year}-${String(m).padStart(2, "0")}-28`,
-        status: 1,
-        bizStatus: "generated",
-        deleteFlag: 0,
-        createTime: nowISO(),
-        updateTime: nowISO()
-      };
-      bucket.push(period);
-      generated.push(period);
-    }
-    db.records[moduleKey] = bucket;
-    await writeDb(db);
-    return { operation, year, count: generated.length, generated };
   }
 
   if (operation === "monthly-action" && moduleKey === "warehouse-operations") {

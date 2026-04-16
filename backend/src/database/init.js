@@ -1,9 +1,16 @@
 import mysql from "mysql2/promise";
+import fs from "fs/promises";
+import path from "path";
+import { fileURLToPath } from "url";
 import { env } from "../config/env.js";
 import models, { sequelize } from "../models/index.js";
 
 let databaseReady = false;
 let databaseError = null;
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const adminSeedPath = path.resolve(__dirname, "../../data/admin.json");
 
 function now() {
   return new Date();
@@ -24,61 +31,18 @@ async function ensureDatabaseExists() {
 }
 
 async function loadAdminSeed() {
-  return {
-    users: [
-      {
-        id: 1,
-        username: "admin_01",
-        passwordHash:
-          "93e03ce61a769dc67113f9446f07f5c6f65e0d83ea5428ca9f2e3719f6fefc38",
-        realName: "系统管理员",
-        phone: "13800138000",
-        email: "admin@example.com",
-        orgId: 1,
-        status: 1,
-        deleteFlag: 0,
-        roleIds: [1],
-        directPermissionIds: [],
-        createTime: now().toISOString(),
-        updateTime: now().toISOString(),
-      },
-    ],
-    organizations: [
-      {
-        id: 1,
-        orgCode: "ROOT",
-        orgName: "医院后勤部",
-        parentId: null,
-        leaderId: 1,
-        contact: "021-00000001",
-        deleteFlag: 0,
-        createTime: now().toISOString(),
-        updateTime: now().toISOString(),
-      },
-    ],
-    roles: [
-      {
-        id: 1,
-        roleName: "超级管理员",
-        roleDesc: "拥有全部功能和数据权限",
-        permissionIds: [],
-        deleteFlag: 0,
-        createTime: now().toISOString(),
-        updateTime: now().toISOString(),
-      },
-    ],
-    permissions: [],
-    logs: [],
-  };
+  const raw = await fs.readFile(adminSeedPath, "utf8");
+  return JSON.parse(raw);
 }
 
-async function seedAdminData() {
+async function seedAdminData(seed) {
   const {
     SysOrg,
     SysUser,
     SysRole,
     SysPermission,
     SysUserRole,
+    SysUserPerm,
     SysRolePerm,
     SysOperationLog,
   } = models;
@@ -88,7 +52,6 @@ async function seedAdminData() {
     return;
   }
 
-  const seed = await loadAdminSeed();
   const transaction = await sequelize.transaction();
 
   try {
@@ -171,6 +134,18 @@ async function seedAdminData() {
       { transaction }
     );
 
+    await SysUserPerm.bulkCreate(
+      (seed.users || []).flatMap((user) =>
+        (user.directPermissionIds || []).map((permId, index) => ({
+          id: Number(`${user.id}9${index + 1}`),
+          user_id: user.id,
+          perm_id: Number(permId),
+          create_time: user.createTime || now(),
+        }))
+      ),
+      { transaction }
+    );
+
     await SysRolePerm.bulkCreate(
       (seed.roles || []).flatMap((role) =>
         (role.permissionIds || []).map((permId, index) => ({
@@ -204,6 +179,117 @@ async function seedAdminData() {
   }
 }
 
+async function ensurePermissionCatalog(seed) {
+  const { SysPermission } = models;
+  const permissions = seed.permissions || [];
+
+  if (!permissions.length) {
+    return;
+  }
+
+  const existingPermissions = await SysPermission.findAll({
+    where: {
+      perm_code: permissions.map((item) => item.permCode),
+    },
+  });
+  const existingByCode = new Map(
+    existingPermissions.map((item) => [item.perm_code, item])
+  );
+  const missingPermissions = permissions.filter(
+    (item) => !existingByCode.has(item.permCode)
+  );
+
+  if (missingPermissions.length) {
+    await SysPermission.bulkCreate(
+      missingPermissions.map((item) => ({
+        perm_name: item.permName,
+        perm_code: item.permCode,
+        perm_type: Number(item.permType || 1),
+        parent_id: item.parentId ?? null,
+        create_time: item.createTime || now(),
+        update_time: item.updateTime || now(),
+        delete_flag: Number(item.deleteFlag || 0),
+      }))
+    );
+  }
+
+  await Promise.all(
+    existingPermissions.map((permission) => {
+      const seedPermission = permissions.find(
+        (item) => item.permCode === permission.perm_code
+      );
+
+      if (!seedPermission) {
+        return Promise.resolve();
+      }
+
+      return permission.update({
+        perm_name: seedPermission.permName,
+        perm_type: Number(seedPermission.permType || 1),
+        parent_id: seedPermission.parentId ?? null,
+        update_time: seedPermission.updateTime || now(),
+        delete_flag: Number(seedPermission.deleteFlag || 0),
+      });
+    })
+  );
+}
+
+async function ensureRolePermissionBindings(seed) {
+  const { SysPermission, SysRole, SysRolePerm } = models;
+  const roles = seed.roles || [];
+  const permissions = seed.permissions || [];
+
+  if (!roles.length || !permissions.length) {
+    return;
+  }
+
+  const permissionCodeBySeedId = new Map(
+    permissions.map((item) => [Number(item.id), item.permCode])
+  );
+  const currentPermissions = await SysPermission.findAll({
+    where: {
+      perm_code: permissions.map((item) => item.permCode),
+    },
+  });
+  const permissionIdByCode = new Map(
+    currentPermissions.map((item) => [item.perm_code, Number(item.id)])
+  );
+
+  for (const roleSeed of roles) {
+    const role = await SysRole.findByPk(roleSeed.id);
+
+    if (!role) {
+      continue;
+    }
+
+    const bindingCount = await SysRolePerm.count({
+      where: { role_id: role.id },
+    });
+
+    if (bindingCount > 0) {
+      continue;
+    }
+
+    const permIds = (roleSeed.permissionIds || [])
+      .map((seedPermissionId) =>
+        permissionIdByCode.get(permissionCodeBySeedId.get(Number(seedPermissionId)))
+      )
+      .filter(Boolean);
+
+    if (!permIds.length) {
+      continue;
+    }
+
+    await SysRolePerm.bulkCreate(
+      permIds.map((permId) => ({
+        role_id: role.id,
+        perm_id: permId,
+        create_time: roleSeed.createTime || now(),
+      }))
+    );
+  }
+}
+
 export async function initDatabase() {
   try {
     await ensureDatabaseExists();
@@ -213,7 +299,15 @@ export async function initDatabase() {
       await sequelize.sync({ force: env.database.forceSync });
     }
 
-    await seedAdminData();
+    const seed = await loadAdminSeed();
+
+    await seedAdminData(seed);
+
+    if (env.database.seedAdmin) {
+      await ensurePermissionCatalog(seed);
+      await ensureRolePermissionBindings(seed);
+    }
+
     databaseReady = true;
     databaseError = null;
   } catch (error) {

@@ -7,7 +7,13 @@
       :pagination="pagination"
       :loading="loading"
       @change="$emit('change', $event)"
-    />
+    >
+      <template #bodyCell="slotProps">
+        <slot name="bodyCell" v-bind="slotProps">
+          {{ slotProps.text }}
+        </slot>
+      </template>
+    </a-table>
   </a-card>
 </template>
 

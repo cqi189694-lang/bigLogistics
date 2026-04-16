@@ -14,11 +14,9 @@ export const navTree = [
     key: "system",
     label: "系统管理",
     children: [
-      { to: "/system/users", label: "用户管理", description: "账号、状态与批量操作" },
-      { to: "/system/organizations", label: "组织管理", description: "组织树与详情维护" },
-      { to: "/system/roles", label: "角色管理", description: "角色定义与权限范围" },
-      { to: "/system/permissions", label: "权限管理", description: "功能权限与数据权限" },
-      { to: "/system/logs", label: "操作日志", description: "查看系统管理操作日志" },
+      { to: "/system/users", label: "用户管理", description: "账号维护、状态控制与批量操作" },
+      { to: "/system/organizations", label: "组织管理", description: "组织树维护与关联用户查看" },
+      { to: "/system/permissions", label: "权限管理", description: "角色定义与权限分配" },
     ],
   },
   {
@@ -65,7 +63,7 @@ export const navTree = [
     children: [
       { to: "/reports/financial", label: "财务类报表", description: "财务报表查询、导出与打印" },
       { to: "/reports/inventory", label: "库存类报表", description: "库存报表查询、导出与打印" },
-      { to: "/reports/template-designer", label: "模板设计", description: "报表模板布局与属性设计" },
+      { to: "/reports/template-designer", label: "模板设计", description: "报表模板布局与属性设置" },
       { to: "/reports/template-manager", label: "模板管理", description: "模板列表与默认模板维护" },
       { to: "/reports/operation-logs", label: "报表操作日志", description: "报表相关操作日志追踪" },
     ],

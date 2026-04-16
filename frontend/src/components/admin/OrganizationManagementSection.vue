@@ -23,30 +23,58 @@
     </a-col>
 
     <a-col :xs="24" :xl="17">
-      <a-card :bordered="false" class="page-card" title="组织详情列表">
-        <a-table
-          row-key="id"
-          :columns="columns"
-          :data-source="dataSource"
-          :pagination="pagination"
-          :loading="loading"
-          @change="$emit('table-change', $event)"
+      <div class="page-shell">
+        <a-card :bordered="false" class="page-card" title="组织详情列表">
+          <a-table
+            row-key="id"
+            :columns="columns"
+            :data-source="dataSource"
+            :pagination="pagination"
+            :loading="loading"
+            @change="$emit('table-change', $event)"
+          >
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'parentName'">
+                {{ parentName(record.parentId) }}
+              </template>
+              <template v-else-if="column.key === 'actions'">
+                <a-space wrap>
+                  <a-button type="link" size="small" @click="$emit('edit', record)">编辑</a-button>
+                  <a-button danger type="link" size="small" @click="$emit('remove', record.id)">
+                    删除
+                  </a-button>
+                </a-space>
+              </template>
+            </template>
+          </a-table>
+        </a-card>
+
+        <a-card
+          v-if="selectedOrgName"
+          :bordered="false"
+          class="page-card"
+          :title="`${selectedOrgName} 关联用户列表`"
         >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'parentName'">
-              {{ parentName(record.parentId) }}
+          <a-table
+            row-key="id"
+            :columns="relatedColumns"
+            :data-source="relatedUsers"
+            :pagination="false"
+            size="small"
+          >
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'roles'">
+                {{ record.roleNames?.join("、") || "-" }}
+              </template>
+              <template v-else-if="column.key === 'status'">
+                <a-tag :color="record.status === 1 ? 'green' : 'red'" class="status-tag">
+                  {{ record.status === 1 ? "启用" : "禁用" }}
+                </a-tag>
+              </template>
             </template>
-            <template v-else-if="column.key === 'actions'">
-              <a-space wrap>
-                <a-button type="link" size="small" @click="$emit('edit', record)">编辑</a-button>
-                <a-button danger type="link" size="small" @click="$emit('remove', record.id)">
-                  删除
-                </a-button>
-              </a-space>
-            </template>
-          </template>
-        </a-table>
-      </a-card>
+          </a-table>
+        </a-card>
+      </div>
     </a-col>
   </a-row>
 </template>
@@ -61,6 +89,9 @@ defineProps({
   pagination: { type: Object, default: () => ({}) },
   loading: { type: Boolean, default: false },
   parentName: { type: Function, required: true },
+  selectedOrgName: { type: String, default: "" },
+  relatedUsers: { type: Array, default: () => [] },
+  relatedColumns: { type: Array, default: () => [] },
 });
 
 defineEmits(["query", "create", "select", "table-change", "edit", "remove"]);

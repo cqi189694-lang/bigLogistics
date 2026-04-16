@@ -3,8 +3,10 @@ import {
   approveOrderController,
   createOrderController,
   deleteOrderController,
+  downloadTemplateController,
   deleteWarningConfigController,
   exportOrdersController,
+  getPrintTemplatesController,
   getModuleWorkflowController,
   getOrderDetailController,
   getOverviewController,
@@ -20,6 +22,7 @@ import {
   runWarningScanController,
   saveModuleWorkflowController,
   saveWarningConfigController,
+  printOrdersController,
   submitOrderController,
   timelineController,
   updateOrderController,
@@ -43,6 +46,9 @@ router.get("/monthly-records", listMonthlyRecordsController);
 router.get("/:moduleKey/workflow", getModuleWorkflowController);
 router.put("/:moduleKey/workflow", saveModuleWorkflowController);
 router.get("/:moduleKey/export/file", exportOrdersController);
+router.get("/:moduleKey/print/templates", getPrintTemplatesController);
+router.post("/:moduleKey/print", printOrdersController);
+router.get("/:moduleKey/template/file", downloadTemplateController);
 
 router.get("/:moduleKey", listOrdersController);
 router.get("/:moduleKey/:id", getOrderDetailController);

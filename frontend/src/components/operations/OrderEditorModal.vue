@@ -5,7 +5,6 @@
     width="1100px"
     destroy-on-close
     @update:open="handleOpenChange"
-    @ok="$emit('submit')"
   >
     <a-form layout="vertical" :model="state.form">
       <a-row :gutter="16">
@@ -24,6 +23,18 @@
             <a-input v-model:value="state.form[secondaryFieldKey]" />
           </a-form-item>
         </a-col>
+        <a-col v-for="field in extraFields" :key="field.key" :xs="24" :md="12" :xl="8">
+          <a-form-item :label="field.label">
+            <a-select
+              v-if="field.type === 'select'"
+              v-model:value="state.form[field.key]"
+              :options="field.options || []"
+              :allow-clear="field.allowClear !== false"
+              :show-search="field.showSearch"
+            />
+            <a-input v-else v-model:value="state.form[field.key]" />
+          </a-form-item>
+        </a-col>
         <a-col v-if="usesWarehouse" :xs="24" :md="12" :xl="8">
           <a-form-item label="库房">
             <a-select v-model:value="state.form.warehouseCode" :options="warehouseOptions" allow-clear />
@@ -31,7 +42,13 @@
         </a-col>
         <a-col v-if="usesSupplier" :xs="24" :md="12" :xl="8">
           <a-form-item label="供应商">
-            <a-select v-model:value="state.form.supplierCode" :options="supplierOptions" show-search allow-clear @change="$emit('sync-supplier-contact')" />
+            <a-select
+              v-model:value="state.form.supplierCode"
+              :options="supplierOptions"
+              show-search
+              allow-clear
+              @change="$emit('sync-supplier-contact')"
+            />
           </a-form-item>
         </a-col>
         <a-col v-if="contactFieldKey" :xs="24" :md="12" :xl="8">
@@ -49,9 +66,9 @@
             <a-input v-model:value="state.form[reasonFieldKey]" />
           </a-form-item>
         </a-col>
-        <a-col v-if="relatedFieldKey" :xs="24" :md="12" :xl="8">
-          <a-form-item :label="relatedFieldLabel">
-            <a-input v-model:value="state.form[relatedFieldKey]" />
+        <a-col v-for="field in relatedFields" :key="field.key" :xs="24" :md="12" :xl="8">
+          <a-form-item :label="field.label">
+            <a-input v-model:value="state.form[field.key]" />
           </a-form-item>
         </a-col>
         <a-col :span="24">
@@ -65,19 +82,40 @@
         <a-table row-key="__index" :columns="lineColumns" :data-source="lineRows" :pagination="false" size="small">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'materialCode'">
-              <a-select v-model:value="record.materialCode" :options="materialOptions" show-search allow-clear @change="$emit('sync-line-material', record.__index)" />
+              <a-select
+                v-model:value="record.materialCode"
+                :options="materialOptions"
+                show-search
+                allow-clear
+                @change="$emit('sync-line-material', record.__index)"
+              />
             </template>
             <template v-else-if="column.key === 'specification'">{{ lineMaterialText(record, "specification") || "-" }}</template>
             <template v-else-if="column.key === 'unit'">{{ lineMaterialText(record, "unit") || "-" }}</template>
+            <template v-else-if="column.key === 'bookQuantity'">{{ record.bookQuantity ?? "-" }}</template>
+            <template v-else-if="column.key === 'stockQuantity'">{{ record.stockQuantity ?? "-" }}</template>
             <template v-else-if="column.key === 'quantity'">
-              <a-input-number v-model:value="record[lineQuantityKey]" :min="0" :precision="2" style="width: 100%" />
+              <a-input-number
+                v-model:value="record[lineQuantityKey]"
+                :min="0"
+                :precision="2"
+                style="width: 100%"
+                @change="$emit('recalculate-line', record.__index)"
+              />
             </template>
             <template v-else-if="column.key === 'price'">
-              <a-input-number v-model:value="record[linePriceKey]" :min="0" :precision="2" style="width: 100%" />
+              <a-input-number
+                v-model:value="record[linePriceKey]"
+                :min="0"
+                :precision="2"
+                style="width: 100%"
+                @change="$emit('recalculate-line', record.__index)"
+              />
             </template>
             <template v-else-if="column.key === 'amount'">
               <a-input-number v-model:value="record[lineAmountKey]" :min="0" :precision="2" style="width: 100%" />
             </template>
+            <template v-else-if="column.key === 'diffQuantity'">{{ record.diffQuantity ?? "-" }}</template>
             <template v-else-if="column.key === 'remark'">
               <a-input v-model:value="record.remark" />
             </template>
@@ -91,6 +129,12 @@
         </div>
       </a-card>
     </a-form>
+
+    <template #footer>
+      <a-button @click="$emit('close')">取消</a-button>
+      <a-button @click="$emit('submit')">{{ state.mode === "create" ? "保存草稿" : "保存修改" }}</a-button>
+      <a-button type="primary" @click="$emit('submit-and-submit')">保存并提交</a-button>
+    </template>
   </a-modal>
 </template>
 
@@ -107,10 +151,10 @@ defineProps({
   dateFieldKey: { type: String, default: "" },
   contactFieldLabel: { type: String, default: "" },
   contactFieldKey: { type: String, default: "" },
-  relatedFieldLabel: { type: String, default: "" },
-  relatedFieldKey: { type: String, default: "" },
   reasonFieldLabel: { type: String, default: "" },
   reasonFieldKey: { type: String, default: "" },
+  extraFields: { type: Array, default: () => [] },
+  relatedFields: { type: Array, default: () => [] },
   usesSupplier: { type: Boolean, default: false },
   usesWarehouse: { type: Boolean, default: false },
   warehouseOptions: { type: Array, default: () => [] },
@@ -126,9 +170,11 @@ defineProps({
 
 const emit = defineEmits([
   "submit",
+  "submit-and-submit",
   "close",
   "sync-supplier-contact",
   "sync-line-material",
+  "recalculate-line",
   "remove-line",
   "add-line",
 ]);

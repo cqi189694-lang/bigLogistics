@@ -17,6 +17,7 @@ import {
   saveWarningConfigDirect,
   syncOrderSnapshotToDb,
 } from "./businessDirectService.js";
+import { listTemplates as listPrdTemplates } from "./prdService.js";
 import { getWorkflow as getPersistedWorkflow, saveWorkflow as savePersistedWorkflow } from "./workflowService.js";
 
 const STATUS_LABELS = {
@@ -39,6 +40,23 @@ const MODULES = {
   returnOrder: { orderKey: "returnOrders", approvalKey: "returnApprovals", prefix: "TH" },
   lossOrder: { orderKey: "lossOrders", approvalKey: "lossApprovals", prefix: "BS" },
   overflowOrder: { orderKey: "overflowOrders", approvalKey: "overflowApprovals", prefix: "BY" },
+};
+
+const MODULE_TEMPLATE_META = {
+  purchase: { label: "采购订单", supportsPrint: true, supportsTemplateDownload: true },
+  requisition: { label: "科室请领", supportsPrint: true, supportsTemplateDownload: true },
+  stockIn: { label: "一级库入库", supportsPrint: true, supportsTemplateDownload: true },
+  stockOut: { label: "一级库出库", supportsPrint: true, supportsTemplateDownload: true },
+  stockCheck: { label: "一级库盘点", supportsPrint: true, supportsTemplateDownload: true },
+  returnOrder: { label: "一级库退货", supportsPrint: true, supportsTemplateDownload: true },
+  lossOrder: { label: "一级库报损", supportsPrint: true, supportsTemplateDownload: true },
+  overflowOrder: { label: "一级库报溢", supportsPrint: true, supportsTemplateDownload: true },
+};
+
+const MODULE_TEMPLATE_TYPE_MAP = {
+  purchase: "operation-purchase",
+  lossOrder: "operation-loss",
+  overflowOrder: "operation-overflow",
 };
 
 function nowISO() {
@@ -903,6 +921,93 @@ export async function exportOrders(moduleKey, query = {}) {
     format: query.format || "excel",
     fileName: `${moduleKey}_${Date.now()}.${query.format === "pdf" ? "pdf" : "xlsx"}`,
     rows,
+  };
+}
+
+export async function getPrintTemplates(moduleKey) {
+  getModuleMeta(moduleKey);
+  const moduleMeta = MODULE_TEMPLATE_META[moduleKey] || { label: moduleKey };
+  const templateType = MODULE_TEMPLATE_TYPE_MAP[moduleKey];
+  const sharedTemplates = templateType
+    ? (await listPrdTemplates("report-center"))
+        .filter((item) => (item.templateType || item.content?.reportType) === templateType)
+        .map((item) => ({
+          key: `report-center:${item.id}`,
+          name: item.templateName,
+          type: item.isDefault === 1 ? "default" : "custom",
+          scope: "report-center",
+          isDefault: item.isDefault === 1,
+        }))
+    : [];
+  const defaultTemplate = {
+    key: `${moduleKey}-default`,
+    name: `${moduleMeta.label}默认模板`,
+    type: "default",
+    scope: "system",
+    isDefault: sharedTemplates.length === 0,
+  };
+  return [defaultTemplate, ...sharedTemplates];
+}
+
+export async function printOrders(moduleKey, payload = {}) {
+  const db = await readBusinessDb();
+  const { orders } = getBuckets(db, moduleKey);
+  const templates = await getPrintTemplates(moduleKey);
+  const templateKey = toTrimmed(payload.templateKey) || templates[0]?.key;
+  const template = templates.find((item) => item.key === templateKey);
+  if (!template) throw new HttpError(400, "Print template not found");
+  const orientation = ["portrait", "landscape"].includes(toTrimmed(payload.orientation))
+    ? toTrimmed(payload.orientation)
+    : "portrait";
+  const paperSize = ["A3", "A4", "A5"].includes(toTrimmed(payload.paperSize))
+    ? toTrimmed(payload.paperSize)
+    : "A4";
+  const margin = ["narrow", "normal", "wide"].includes(toTrimmed(payload.margin))
+    ? toTrimmed(payload.margin)
+    : "normal";
+  const scope = ["all", "currentPage", "selected"].includes(toTrimmed(payload.scope))
+    ? toTrimmed(payload.scope)
+    : "selected";
+  const action = ["preview", "print"].includes(toTrimmed(payload.action))
+    ? toTrimmed(payload.action)
+    : "print";
+  let order = null;
+  if (payload.orderId != null && payload.orderId !== "") {
+    order = activeItems(orders).find((item) => Number(item.id) === Number(payload.orderId));
+    if (!order) throw new HttpError(404, "Selected order not found");
+  }
+  const rows = scope === "selected"
+    ? (order ? [order] : [])
+    : scope === "currentPage" && Array.isArray(payload.orderIds) && payload.orderIds.length
+      ? activeItems(orders).filter((item) => payload.orderIds.map((id) => Number(id)).includes(Number(item.id)))
+      : activeItems(orders);
+  return {
+    moduleKey,
+    templateKey: template.key,
+    templateName: template.name,
+    orientation,
+    paperSize,
+    margin,
+    scope,
+    action,
+    rowCount: rows.length,
+    orderId: order?.id || null,
+    orderNo: order?.orderNo || "",
+    previewUrl: `/mock-preview/${moduleKey}/${Date.now()}`,
+    printable: true,
+    generatedAt: nowISO(),
+  };
+}
+
+export async function downloadTemplate(moduleKey, query = {}) {
+  getModuleMeta(moduleKey);
+  const moduleMeta = MODULE_TEMPLATE_META[moduleKey] || { label: moduleKey };
+  return {
+    moduleKey,
+    templateType: toTrimmed(query.templateType) || "import",
+    fileName: `${moduleKey}_${query.templateType === "print" ? "print-template" : "import-template"}.xlsx`,
+    templateName: `${moduleMeta.label}${query.templateType === "print" ? "打印模板" : "导入模板"}`,
+    downloadedAt: nowISO(),
   };
 }
 
