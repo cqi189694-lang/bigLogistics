@@ -34,6 +34,10 @@ export default function defineAppWorkflowNode(sequelize) {
         type: DataTypes.STRING(20),
         allowNull: false,
       },
+      approval_time_limit: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+      },
       enabled: {
         type: DataTypes.TINYINT,
         allowNull: false,

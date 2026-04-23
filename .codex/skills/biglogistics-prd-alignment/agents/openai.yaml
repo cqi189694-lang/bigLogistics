@@ -1,0 +1,4 @@
+interface:
+  display_name: "Biglogistics PRD Alignment"
+  short_description: "Audit Biglogistics modules against PRD and align gaps."
+  default_prompt: "Use $biglogistics-prd-alignment to audit a module against the project PRD sources, list the gaps, and align the implementation when needed."

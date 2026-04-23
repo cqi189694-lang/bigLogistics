@@ -408,6 +408,11 @@ const templateSpecs = {
   "report-center": ReportPrintTemplate,
 };
 
+const warehouseLevelValues = new Set(["一级库", "二级库"]);
+const monthlySettleModeValues = new Set(["按月结转", "人工控制"]);
+const inboundModeValues = new Set(["直达入库", "验收入库"]);
+const dictionarySourceValues = new Set(["system", "custom"]);
+
 function buildLikeWhere(keyword, columns) {
   if (!keyword) return {};
   return {
@@ -415,6 +420,399 @@ function buildLikeWhere(keyword, columns) {
       [column]: { [Op.like]: `%${keyword}%` },
     })),
   };
+}
+
+function normalizeNullableText(value) {
+  if (value === undefined || value === null) return "";
+  return String(value).trim();
+}
+
+function normalizeNullableNumber(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const normalized = Number(value);
+  return Number.isNaN(normalized) ? null : normalized;
+}
+
+function normalizeNullableDate(value) {
+  const text = normalizeNullableText(value);
+  if (!text) return "";
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toISOString().slice(0, 10);
+}
+
+function ensureAllowedValue(value, allowedValues, label) {
+  const normalized = normalizeNullableText(value);
+  if (!normalized) return;
+  if (!allowedValues.has(normalized)) {
+    throw new HttpError(400, `${label}不在允许范围内`);
+  }
+}
+
+function buildExactWhere(spec, query = {}) {
+  const where = {};
+  const queryKeys = new Set(["page", "pageSize", "keyword", "status"]);
+  const mappings = new Map(spec.mappings.map(([from, to, transform]) => [from, { to, transform }]));
+
+  Object.entries(query).forEach(([key, rawValue]) => {
+    if (queryKeys.has(key)) return;
+    if (rawValue === undefined || rawValue === null || rawValue === "") return;
+    const mapping = mappings.get(key);
+    if (!mapping) return;
+    const transformed = mapping.transform ? mapping.transform(rawValue) : rawValue;
+    if (transformed === undefined || transformed === null || transformed === "" || Number.isNaN(transformed)) return;
+    where[mapping.to] = transformed;
+  });
+
+  return where;
+}
+
+async function findEnterpriseByCode(code, enterpriseType, { activeOnly = true } = {}) {
+  const normalizedCode = normalizeNullableText(code);
+  if (!normalizedCode) return null;
+  const row = await EnterpriseArchive.findOne({
+    where: {
+      enterprise_code: normalizedCode,
+      enterprise_type: enterpriseType,
+      delete_flag: 0,
+    },
+  });
+  if (!row) {
+    throw new HttpError(400, `${enterpriseType === "supplier" ? "供应商" : "生产厂商"}不存在`);
+  }
+  if (activeOnly && Number(row.status) !== 1) {
+    throw new HttpError(400, `${enterpriseType === "supplier" ? "供应商" : "生产厂商"}已禁用`);
+  }
+  return row;
+}
+
+async function findCategoryById(id) {
+  const normalizedId = normalizeNullableNumber(id);
+  if (!normalizedId) return null;
+  const row = await MaterialCategory.findOne({
+    where: { id: normalizedId, delete_flag: 0 },
+  });
+  if (!row) {
+    throw new HttpError(400, "上级分类不存在");
+  }
+  return row;
+}
+
+async function findMaterialByCode(code, { activeOnly = true } = {}) {
+  const normalizedCode = normalizeNullableText(code);
+  if (!normalizedCode) return null;
+  const row = await MaterialArchive.findOne({
+    where: { material_code: normalizedCode, delete_flag: 0 },
+  });
+  if (!row) {
+    throw new HttpError(400, "物资不存在");
+  }
+  if (activeOnly && Number(row.status) !== 1) {
+    throw new HttpError(400, "物资已禁用");
+  }
+  return row;
+}
+
+async function findWarehouseByCode(code, { activeOnly = true } = {}) {
+  const normalizedCode = normalizeNullableText(code);
+  if (!normalizedCode) return null;
+  const row = await FirstWarehouseArchive.findOne({
+    where: { warehouse_code: normalizedCode, delete_flag: 0 },
+  });
+  if (!row) {
+    throw new HttpError(400, "库房不存在");
+  }
+  if (activeOnly && Number(row.status) !== 1) {
+    throw new HttpError(400, "库房已禁用");
+  }
+  return row;
+}
+
+async function findActiveUserById(id) {
+  const normalizedId = normalizeNullableNumber(id);
+  if (!normalizedId) return null;
+  const row = await SysUser.findOne({
+    where: { id: normalizedId, delete_flag: 0, status: 1 },
+  });
+  if (!row) {
+    throw new HttpError(400, "库管员不存在或已禁用");
+  }
+  return row;
+}
+
+async function ensureValidCategoryHierarchy(payload, currentRow = null) {
+  const nextLevel = Number(payload.categoryLevel ?? currentRow?.category_level ?? 1);
+  if (![1, 2, 3].includes(nextLevel)) {
+    throw new HttpError(400, "分类级次仅支持 1-3 级");
+  }
+
+  const nextParentId =
+    payload.parentId !== undefined
+      ? normalizeNullableNumber(payload.parentId)
+      : currentRow?.parent_id ?? null;
+
+  if (nextLevel === 1 && nextParentId) {
+    throw new HttpError(400, "一级分类不能选择上级分类");
+  }
+
+  if (nextLevel > 1 && !nextParentId) {
+    throw new HttpError(400, "二级及以上分类必须选择上级分类");
+  }
+
+  if (!nextParentId) {
+    return { categoryLevel: nextLevel, parentId: null };
+  }
+
+  if (currentRow && Number(currentRow.id) === Number(nextParentId)) {
+    throw new HttpError(400, "上级分类不能选择自身");
+  }
+
+  let cursor = await findCategoryById(nextParentId);
+  if (Number(cursor.category_level) !== nextLevel - 1) {
+    throw new HttpError(400, `当前级次只能挂到 ${nextLevel - 1} 级分类下`);
+  }
+
+  while (currentRow && cursor?.parent_id) {
+    if (Number(cursor.parent_id) === Number(currentRow.id)) {
+      throw new HttpError(400, "上级分类不能选择当前分类的下级节点");
+    }
+    cursor = await findCategoryById(cursor.parent_id);
+  }
+
+  return { categoryLevel: nextLevel, parentId: nextParentId };
+}
+
+async function ensureCategoryDeleteAllowed(id) {
+  const [childCount, materialCount] = await Promise.all([
+    MaterialCategory.count({
+      where: { parent_id: Number(id), delete_flag: 0 },
+    }),
+    MaterialArchive.count({
+      where: { category_id: Number(id), delete_flag: 0 },
+    }),
+  ]);
+
+  if (childCount > 0) {
+    throw new HttpError(400, `当前分类下仍有 ${childCount} 个子分类，不能删除`);
+  }
+
+  if (materialCount > 0) {
+    throw new HttpError(400, `当前分类下仍有关联物资 ${materialCount} 条，不能删除`);
+  }
+}
+
+async function evaluateSupplyModeCandidate(candidate, options = {}) {
+  const rows = await MaterialSupplierCatalog.findAll({
+    where: { delete_flag: 0 },
+    order: [["id", "ASC"]],
+  });
+
+  const activeRelations = rows
+    .filter((row) => Number(row.id) !== Number(options.excludeId || 0))
+    .filter((row) => Number(row.status) === 1)
+    .map((row) => ({
+      supplierCode: row.supplier_code,
+      materialCode: row.material_code,
+    }));
+
+  if (Number(options.nextStatus ?? 1) === 1) {
+    activeRelations.push(candidate);
+  }
+
+  const supplierCount = activeRelations.filter((item) => item.supplierCode === candidate.supplierCode).length;
+  const materialCount = activeRelations.filter((item) => item.materialCode === candidate.materialCode).length;
+
+  if (supplierCount > 1 && materialCount > 1) {
+    throw new HttpError(400, "物资供货目录不允许形成多对多关系");
+  }
+
+  return supplierCount > 1 ? "1对多" : materialCount > 1 ? "多对1" : "1对1";
+}
+
+async function refreshSupplyModes() {
+  const rows = await MaterialSupplierCatalog.findAll({
+    where: { delete_flag: 0 },
+    order: [["id", "ASC"]],
+  });
+  const activeRows = rows.filter((row) => Number(row.status) === 1);
+  const supplierCounter = new Map();
+  const materialCounter = new Map();
+
+  activeRows.forEach((row) => {
+    supplierCounter.set(row.supplier_code, (supplierCounter.get(row.supplier_code) || 0) + 1);
+    materialCounter.set(row.material_code, (materialCounter.get(row.material_code) || 0) + 1);
+  });
+
+  await Promise.all(
+    rows.map(async (row) => {
+      if (Number(row.status) !== 1) return;
+      const supplierCount = supplierCounter.get(row.supplier_code) || 0;
+      const materialCount = materialCounter.get(row.material_code) || 0;
+      const supplyMode = supplierCount > 1 ? "1对多" : materialCount > 1 ? "多对1" : "1对1";
+      if (row.supply_mode !== supplyMode) {
+        await row.update({ supply_mode: supplyMode, update_time: now() });
+      }
+    })
+  );
+}
+
+async function normalizeDirectPayload(moduleKey, payload, currentRow = null) {
+  switch (moduleKey) {
+    case "enterprise-dict": {
+      const enterpriseType = normalizeNullableText(payload.enterpriseType ?? currentRow?.enterprise_type);
+      if (!["supplier", "manufacturer"].includes(enterpriseType)) {
+        throw new HttpError(400, "企业类型仅支持供应商或生产厂商");
+      }
+      return { ...payload, enterpriseType };
+    }
+    case "material-categories": {
+      const hierarchy = await ensureValidCategoryHierarchy(payload, currentRow);
+      return { ...payload, ...hierarchy };
+    }
+    case "material-master": {
+      const categoryId = normalizeNullableNumber(payload.categoryId ?? currentRow?.category_id);
+      if (!categoryId) {
+        throw new HttpError(400, "物资分类不能为空");
+      }
+      await findCategoryById(categoryId);
+      const manufacturerCode = normalizeNullableText(payload.manufacturerCode ?? currentRow?.manufacturer_code);
+      if (manufacturerCode) {
+        await findEnterpriseByCode(manufacturerCode, "manufacturer");
+      }
+      return {
+        ...payload,
+        categoryId,
+        manufacturerCode,
+      };
+    }
+    case "material-supplier-catalog": {
+      if (currentRow) {
+        throw new HttpError(400, "物资供货目录不支持编辑，请停用后新增关系");
+      }
+      const supplierCode = normalizeNullableText(payload.supplierCode);
+      const materialCode = normalizeNullableText(payload.materialCode);
+      if (!supplierCode || !materialCode) {
+        throw new HttpError(400, "供应商和物资不能为空");
+      }
+      await Promise.all([
+        findEnterpriseByCode(supplierCode, "supplier"),
+        findMaterialByCode(materialCode),
+      ]);
+      return {
+        ...payload,
+        supplierCode,
+        materialCode,
+        supplyMode: await evaluateSupplyModeCandidate({ supplierCode, materialCode }),
+      };
+    }
+    case "warehouse-archives": {
+      const warehouseLevel = normalizeNullableText(payload.warehouseLevel ?? currentRow?.warehouse_level);
+      const monthlySettleMode = normalizeNullableText(payload.monthlySettleMode ?? currentRow?.monthly_settle_mode);
+      const inboundMode = normalizeNullableText(payload.inboundMode ?? currentRow?.inbound_mode);
+      ensureAllowedValue(warehouseLevel, warehouseLevelValues, "库房级别");
+      ensureAllowedValue(monthlySettleMode, monthlySettleModeValues, "月结方式");
+      ensureAllowedValue(inboundMode, inboundModeValues, "入库方式");
+      const managerUserId = normalizeNullableNumber(payload.managerUserId ?? currentRow?.manager_user_id);
+      if (managerUserId) {
+        await findActiveUserById(managerUserId);
+      }
+      return {
+        ...payload,
+        warehouseLevel,
+        monthlySettleMode,
+        inboundMode,
+        managerUserId,
+      };
+    }
+    case "base-dictionaries": {
+      const dictSource = normalizeNullableText(
+        payload.dictSource ?? currentRow?.dict_source ?? "custom"
+      );
+      ensureAllowedValue(dictSource, dictionarySourceValues, "字典来源");
+      if (!currentRow && dictSource === "system") {
+        throw new HttpError(400, "系统预置字典仅允许系统初始化生成");
+      }
+      if (currentRow?.dict_source === "system" && payload.dictSource !== undefined && dictSource !== "system") {
+        throw new HttpError(400, "系统预置字典不允许修改来源");
+      }
+      return {
+        ...payload,
+        dictSource,
+      };
+    }
+    case "inventory-opening": {
+      const materialCode = normalizeNullableText(payload.materialCode ?? currentRow?.material_code);
+      const warehouseCode = normalizeNullableText(payload.warehouseCode ?? currentRow?.warehouse_code);
+      const openingQty = normalizeNullableNumber(payload.openingQty ?? currentRow?.opening_qty);
+      if (!materialCode || !warehouseCode || openingQty == null) {
+        throw new HttpError(400, "物资、库房和期初数量不能为空");
+      }
+      const [material] = await Promise.all([
+        findMaterialByCode(materialCode),
+        findWarehouseByCode(warehouseCode),
+      ]);
+      return {
+        ...payload,
+        materialCode,
+        warehouseCode,
+        openingQty,
+        unit: normalizeNullableText(payload.unit ?? currentRow?.unit ?? material?.unit ?? ""),
+      };
+    }
+    case "accounting-periods": {
+      const startDate = normalizeNullableDate(payload.startDate ?? currentRow?.start_date);
+      const endDate = normalizeNullableDate(payload.endDate ?? currentRow?.end_date);
+      if (!startDate || !endDate) {
+        throw new HttpError(400, "开始日期和结束日期不能为空");
+      }
+      if (endDate < startDate) {
+        throw new HttpError(400, "结束日期不能早于开始日期");
+      }
+      return {
+        ...payload,
+        startDate,
+        endDate,
+        bizStatus: normalizeNullableText(payload.bizStatus ?? currentRow?.period_type ?? "会计期间"),
+      };
+    }
+    case "document-number-rules": {
+      const serialLength = normalizeNullableNumber(payload.serialLength ?? currentRow?.serial_length);
+      const startSerialNo = normalizeNullableNumber(payload.startSerialNo ?? currentRow?.start_serial_no);
+      const currentSerialNo = normalizeNullableNumber(
+        payload.currentSerialNo ?? currentRow?.current_serial_no ?? startSerialNo
+      );
+      if (!serialLength || serialLength < 1 || serialLength > 12) {
+        throw new HttpError(400, "流水位数必须在 1-12 之间");
+      }
+      if (!startSerialNo || startSerialNo < 1 || !currentSerialNo || currentSerialNo < 1) {
+        throw new HttpError(400, "起始流水号和当前流水号必须大于 0");
+      }
+      if (currentSerialNo < startSerialNo) {
+        throw new HttpError(400, "当前流水号不能小于起始流水号");
+      }
+      return {
+        ...payload,
+        serialLength,
+        startSerialNo,
+        currentSerialNo,
+      };
+    }
+    default:
+      return payload;
+  }
+}
+
+function normalizeWriteError(moduleKey, error) {
+  if (error?.name === "SequelizeUniqueConstraintError") {
+    const messageMap = {
+      "material-supplier-catalog": "物资与供应商关系已存在，请勿重复新增",
+      "inventory-opening": "相同物资和库房的期初记录已存在",
+      "accounting-periods": "期间编码已存在",
+      "document-number-rules": "单据类型已存在对应规则",
+    };
+    throw new HttpError(400, messageMap[moduleKey] || "编码或关键字段已存在");
+  }
+  throw error;
 }
 
 function toGenericRecord(moduleKey, item) {
@@ -440,6 +838,7 @@ async function listDirectRecords(moduleKey, query = {}) {
   const where = {
     delete_flag: 0,
     ...buildLikeWhere(keyword, [spec.codeField, spec.nameField].filter(Boolean)),
+    ...buildExactWhere(spec, query),
   };
   if (spec.statusField && status !== undefined && status !== "") {
     where[spec.statusField] = Number.isNaN(Number(status)) ? status : Number(status);
@@ -463,36 +862,61 @@ async function getDirectRecord(moduleKey, id) {
 
 async function createDirectRecord(moduleKey, payload) {
   const spec = directSpecs[moduleKey];
-  const data = pickDefined(payload, spec.mappings);
-  data[spec.codeField] = data[spec.codeField] || payload.code || `${moduleKey}-${Date.now()}`;
-  if (spec.nameField && !data[spec.nameField]) {
-    data[spec.nameField] = payload.name || payload.title || data[spec.codeField];
+  try {
+    const normalizedPayload = await normalizeDirectPayload(moduleKey, payload);
+    const data = pickDefined(normalizedPayload, spec.mappings);
+    data[spec.codeField] = data[spec.codeField] || normalizedPayload.code || `${moduleKey}-${Date.now()}`;
+    if (spec.nameField && !data[spec.nameField]) {
+      data[spec.nameField] = normalizedPayload.name || normalizedPayload.title || data[spec.codeField];
+    }
+    if (spec.statusField && data[spec.statusField] === undefined) data[spec.statusField] = normalizedPayload.status ?? 1;
+    if (spec.bizStatusField && data[spec.bizStatusField] === undefined) data[spec.bizStatusField] = normalizedPayload.bizStatus || "draft";
+    data.create_time = now();
+    data.update_time = now();
+    data.delete_flag = 0;
+    const row = await spec.model.create(data);
+    if (moduleKey === "material-supplier-catalog") {
+      await refreshSupplyModes();
+    }
+    return getDirectRecord(moduleKey, row.id);
+  } catch (error) {
+    normalizeWriteError(moduleKey, error);
   }
-  if (spec.statusField && data[spec.statusField] === undefined) data[spec.statusField] = payload.status ?? 1;
-  if (spec.bizStatusField && data[spec.bizStatusField] === undefined) data[spec.bizStatusField] = payload.bizStatus || "draft";
-  data.create_time = now();
-  data.update_time = now();
-  data.delete_flag = 0;
-  const row = await spec.model.create(data);
-  return getDirectRecord(moduleKey, row.id);
 }
 
 async function updateDirectRecord(moduleKey, id, payload) {
   const spec = directSpecs[moduleKey];
   const row = await spec.model.findOne({ where: { id: Number(id), delete_flag: 0 } });
   if (!row) throw new HttpError(404, "Record not found");
-  const data = pickDefined(payload, spec.mappings);
-  if (spec.statusField && payload.status !== undefined) data[spec.statusField] = payload.status;
-  if (spec.bizStatusField && payload.bizStatus !== undefined) data[spec.bizStatusField] = payload.bizStatus;
-  data.update_time = now();
-  await row.update(data);
-  return getDirectRecord(moduleKey, id);
+  try {
+    const normalizedPayload = await normalizeDirectPayload(moduleKey, payload, row);
+    const data = pickDefined(normalizedPayload, spec.mappings);
+    if (spec.statusField && normalizedPayload.status !== undefined) data[spec.statusField] = normalizedPayload.status;
+    if (spec.bizStatusField && normalizedPayload.bizStatus !== undefined) data[spec.bizStatusField] = normalizedPayload.bizStatus;
+    data.update_time = now();
+    await row.update(data);
+    if (moduleKey === "material-supplier-catalog") {
+      await refreshSupplyModes();
+    }
+    return getDirectRecord(moduleKey, id);
+  } catch (error) {
+    normalizeWriteError(moduleKey, error);
+  }
 }
 
 async function removeDirectRecord(moduleKey, id) {
   const spec = directSpecs[moduleKey];
   const row = await spec.model.findOne({ where: { id: Number(id), delete_flag: 0 } });
   if (!row) throw new HttpError(404, "Record not found");
+  if (moduleKey === "material-categories") {
+    await ensureCategoryDeleteAllowed(id);
+  }
+  if (moduleKey === "material-supplier-catalog") {
+    throw new HttpError(400, "物资供货目录不支持删除，请改用停用");
+  }
+  if (moduleKey === "base-dictionaries" && row.dict_source === "system") {
+    throw new HttpError(400, "系统预置字典不允许删除");
+  }
   const data = { delete_flag: 1, update_time: now() };
   if (spec.statusField) data[spec.statusField] = 0;
   if (spec.bizStatusField) data[spec.bizStatusField] = "deleted";
@@ -507,7 +931,22 @@ async function setDirectEnabled(moduleKey, id, enabled) {
   }
   const row = await spec.model.findOne({ where: { id: Number(id), delete_flag: 0 } });
   if (!row) throw new HttpError(404, "Record not found");
+  if (moduleKey === "material-supplier-catalog" && enabled) {
+    const supplierCode = normalizeNullableText(row.supplier_code);
+    const materialCode = normalizeNullableText(row.material_code);
+    await Promise.all([
+      findEnterpriseByCode(supplierCode, "supplier"),
+      findMaterialByCode(materialCode),
+    ]);
+    await evaluateSupplyModeCandidate(
+      { supplierCode, materialCode },
+      { excludeId: row.id, nextStatus: 1 }
+    );
+  }
   await row.update({ [spec.statusField]: enabled ? 1 : 0, update_time: now() });
+  if (moduleKey === "material-supplier-catalog") {
+    await refreshSupplyModes();
+  }
   return getDirectRecord(moduleKey, id);
 }
 
@@ -714,6 +1153,14 @@ export async function saveDirectReportLog(action, reportType, detail) {
 export async function listDirectReportLogs(query = {}) {
   const where = {};
   if (query.action) where.operate_type = query.action;
+  if (query.operator) {
+    where.operate_user = { [Op.like]: `%${String(query.operator).trim()}%` };
+  }
+  if (query.startTime || query.endTime) {
+    where.operate_time = {};
+    if (query.startTime) where.operate_time[Op.gte] = new Date(query.startTime);
+    if (query.endTime) where.operate_time[Op.lte] = new Date(query.endTime);
+  }
   const rows = await ReportOperationLog.findAll({ where, order: [["operate_time", "DESC"]] });
   return rows.map((row) => ({
     id: row.id,

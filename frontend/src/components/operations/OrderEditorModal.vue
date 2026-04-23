@@ -79,7 +79,14 @@
       </a-row>
 
       <a-card size="small" title="明细表" :bordered="false">
-        <a-table row-key="__index" :columns="lineColumns" :data-source="lineRows" :pagination="false" size="small">
+        <a-table
+          row-key="__index"
+          :columns="lineColumns"
+          :data-source="lineRows"
+          :pagination="false"
+          :scroll="{ x: 1040 }"
+          size="small"
+        >
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'materialCode'">
               <a-select
@@ -87,6 +94,7 @@
                 :options="materialOptions"
                 show-search
                 allow-clear
+                style="width: 100%"
                 @change="$emit('sync-line-material', record.__index)"
               />
             </template>
@@ -117,7 +125,7 @@
             </template>
             <template v-else-if="column.key === 'diffQuantity'">{{ record.diffQuantity ?? "-" }}</template>
             <template v-else-if="column.key === 'remark'">
-              <a-input v-model:value="record.remark" />
+              <a-input v-model:value="record.remark" style="width: 100%" />
             </template>
             <template v-else-if="column.key === 'actions'">
               <a-button danger type="link" size="small" @click="$emit('remove-line', record.__index)">移除</a-button>

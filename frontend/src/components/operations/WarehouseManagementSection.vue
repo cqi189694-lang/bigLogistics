@@ -1,10 +1,13 @@
-<template>
+﻿<template>
   <a-card :bordered="false" class="page-card">
     <div class="page-toolbar" style="margin-bottom: 12px">
       <div>
         <h3 class="page-title" style="font-size: 18px">{{ viewMeta.title }}</h3>
         <p class="page-description">{{ viewMeta.description }}</p>
       </div>
+      <a-space wrap>
+        <a-button @click="$emit('refresh')">刷新全部</a-button>
+      </a-space>
     </div>
 
     <template v-if="currentView === 'overview'">
@@ -51,6 +54,9 @@
                 <template v-if="column.key === 'status'">
                   <a-tag :color="warehouseStatusColor(record.status)">{{ warehouseStatusLabel(record.status) }}</a-tag>
                 </template>
+                <template v-else-if="column.key === 'lastMonthlyTime'">
+                  <span class="datetime-cell">{{ formatDateTime(record.lastMonthlyTime) }}</span>
+                </template>
                 <template v-else-if="column.key === 'warningCount'">
                   <a-badge :count="record.warningCount" :number-style="{ backgroundColor: record.warningCount ? '#fa8c16' : '#52c41a' }" />
                 </template>
@@ -89,8 +95,27 @@
 
               <a-divider style="margin: 12px 0" />
 
+              <a-form-item label="批量配置方式">
+                <a-radio-group v-model:value="warehouseBatchForm.targetType">
+                  <a-radio-button value="material">按物资</a-radio-button>
+                  <a-radio-button value="category">按分类</a-radio-button>
+                </a-radio-group>
+              </a-form-item>
               <a-form-item label="批量设置预警物资">
-                <a-select v-model:value="warehouseBatchForm.materialCode" :options="materialOptions" allow-clear show-search />
+                <a-select
+                  v-if="warehouseBatchForm.targetType !== 'category'"
+                  v-model:value="warehouseBatchForm.materialCode"
+                  :options="materialOptions"
+                  allow-clear
+                  show-search
+                />
+                <a-select
+                  v-else
+                  v-model:value="warehouseBatchForm.materialCategory"
+                  :options="materialCategoryOptions"
+                  allow-clear
+                  placeholder="请选择物资分类"
+                />
               </a-form-item>
               <a-row :gutter="12">
                 <a-col :span="12">
@@ -117,6 +142,13 @@
       <a-row :gutter="16">
         <a-col :xs="24" :xl="10">
           <a-card size="small" title="月结操作区" :bordered="false">
+            <a-alert
+              v-if="!canReverseMonthlyAction"
+              type="info"
+              show-icon
+              message="反月结仅超级管理员可执行"
+              style="margin-bottom: 16px"
+            />
             <a-form layout="vertical">
               <a-row :gutter="16">
                 <a-col :span="12">
@@ -126,7 +158,7 @@
                 </a-col>
                 <a-col :span="12">
                   <a-form-item label="操作类型">
-                    <a-select v-model:value="monthlyForm.action" :options="monthlyActionOptions" />
+                    <a-select v-model:value="monthlyForm.action" :options="availableMonthlyActionOptions" />
                   </a-form-item>
                 </a-col>
                 <a-col :span="12">
@@ -139,9 +171,18 @@
                     <a-input v-model:value="monthlyForm.remark" placeholder="请输入操作说明" />
                   </a-form-item>
                 </a-col>
+                <a-col v-if="monthlyForm.action === 'seal'" :span="12">
+                  <a-form-item label="暂封截止日期">
+                    <a-date-picker v-model:value="monthlyForm.sealUntil" value-format="YYYY-MM-DD" style="width: 100%" />
+                  </a-form-item>
+                </a-col>
               </a-row>
+              <p v-if="monthlyForm.action === 'seal'" class="page-description" style="margin-bottom: 12px">
+                到达截止日期后，系统将按规则自动解除暂封。
+              </p>
               <div class="table-toolbar">
                 <a-button type="primary" @click="$emit('submit-monthly')">执行操作</a-button>
+                <a-button @click="$emit('reset-monthly-form')">取消</a-button>
               </div>
             </a-form>
           </a-card>
@@ -149,9 +190,16 @@
 
         <a-col :xs="24" :xl="14">
           <a-card size="small" title="月结记录列表" :bordered="false">
+            <div class="table-toolbar">
+              <a-button @click="exportMonthlyReport">导出月结报表</a-button>
+              <a-button @click="printMonthlyReport">打印月结报表</a-button>
+            </div>
             <a-table row-key="id" size="small" :pagination="false" :data-source="monthlyRecords" :columns="monthlyColumns">
               <template #bodyCell="{ column, record }">
                 <template v-if="column.key === 'action'">{{ modeLabel(record.action) }}</template>
+                <template v-else-if="column.key === 'operateTime'">
+                  <span class="datetime-cell">{{ formatDateTime(record.operateTime) }}</span>
+                </template>
                 <template v-else-if="column.key === 'status'">
                   <a-tag :color="record.status === 'success' ? 'green' : 'blue'">{{ statusLabel(record.status) }}</a-tag>
                 </template>
@@ -189,6 +237,7 @@
               <div class="table-toolbar">
                 <a-button type="primary" @click="$emit('run-check')">重新核查</a-button>
                 <a-button @click="exportCheckReport">导出核查报告</a-button>
+                <a-button @click="printCheckReport">打印核查报告</a-button>
               </div>
             </a-form>
           </a-card>
@@ -201,7 +250,7 @@
                 <a-list-item>
                   <a-list-item-meta
                     :title="item.result === 'abnormal' ? '存在异常业务' : '核查完成'"
-                    :description="`${item.checkTime || '-'} / 异常 ${item.issues?.length || 0} 条 / ${item.warehouseCode || '全部库房'}`"
+                    :description="`${formatDateTime(item.checkTime)} / 异常 ${item.issues?.length || 0} 条 / ${item.warehouseCode || '全部库房'}`"
                   />
                   <div class="warehouse-audit-result">
                     <a-tag :color="item.result === 'abnormal' ? 'orange' : 'green'">
@@ -259,6 +308,10 @@
               </a-row>
               <div class="table-toolbar">
                 <a-button type="primary" @click="$emit('run-warnings')">预警扫描</a-button>
+                <a-button @click="$emit('mark-selected-warning-handled')">批量处理</a-button>
+                <a-button @click="$emit('remove-selected-warning-records')">批量删除记录</a-button>
+                <a-button @click="exportWarningReport">导出预警报告</a-button>
+                <a-button @click="printWarningReport">打印预警报告</a-button>
                 <a-button @click="$emit('reset-warning-filters')">重置</a-button>
               </div>
             </a-form>
@@ -269,14 +322,23 @@
               <a-list-item>
                 <a-list-item-meta
                   :title="`${item.materialCode} / ${warningTypeLabel(item.warningType)}`"
-                  :description="`${item.currentQty ?? '-'} / ${item.warehouseCode || '-'} / ${item.warningTime || '-'}`"
+                  :description="`${item.currentQty ?? '-'} / ${item.warehouseCode || '-'} / ${formatDateTime(item.warningTime)}`"
                 />
+                <template #extra>
+                  <a-checkbox
+                    :checked="selectedWarningRecordIds.includes(item.id)"
+                    @change="(event) => toggleWarningRecordSelection(item.id, event.target.checked)"
+                  >
+                    选择
+                  </a-checkbox>
+                </template>
                 <template #actions>
                   <a-tag :color="warningTagColor(item.warningType)">{{ warningTypeLabel(item.warningType) }}</a-tag>
                   <a-tag :color="item.status === 'handled' ? 'green' : 'orange'">{{ statusLabel(item.status) }}</a-tag>
                   <a-button v-if="item.status !== 'handled'" type="link" size="small" @click="$emit('mark-warning-handled', item.id)">
                     标记已处理
                   </a-button>
+                  <a-button danger type="link" size="small" @click="$emit('remove-warning-record', item.id)">删除记录</a-button>
                 </template>
               </a-list-item>
             </template>
@@ -313,6 +375,7 @@
                   <div class="table-toolbar">
                     <a-button type="primary" @click="$emit('submit-warning-config')">保存配置</a-button>
                     <a-button @click="$emit('run-warnings')">立即扫描</a-button>
+                    <a-button @click="$emit('remove-selected-warning-configs')">批量删除配置</a-button>
                   </div>
                 </a-form>
 
@@ -322,6 +385,7 @@
                   size="small"
                   :columns="warningConfigColumns"
                   :data-source="pagedWarningConfigs"
+                  :row-selection="warningConfigRowSelection"
                   :pagination="warningConfigPagination"
                   :loading="loading"
                   @change="$emit('warning-table-change', $event)"
@@ -403,7 +467,7 @@
         </div>
         <div class="master-detail-item">
           <span>操作时间</span>
-          <strong>{{ selectedMonthlyRecord.operateTime || "-" }}</strong>
+          <strong>{{ formatDateTime(selectedMonthlyRecord.operateTime) }}</strong>
         </div>
         <div class="master-detail-item">
           <span>报表文件</span>
@@ -424,6 +488,7 @@
 
 <script setup>
 import { computed, ref } from "vue";
+import { formatDateTime } from "../../utils/date";
 
 const warehouseColumns = [
   { title: "库房编码", dataIndex: "code", key: "code", width: 120 },
@@ -458,6 +523,7 @@ const props = defineProps({
   warehouseOptions: { type: Array, default: () => [] },
   warehouseRows: { type: Array, default: () => [] },
   materialOptions: { type: Array, default: () => [] },
+  materialCategoryOptions: { type: Array, default: () => [] },
   monthlyActionOptions: { type: Array, default: () => [] },
   warningConfigColumns: { type: Array, default: () => [] },
   pagedWarningConfigs: { type: Array, default: () => [] },
@@ -465,16 +531,21 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
   monthlyRecords: { type: Array, default: () => [] },
   warningRecords: { type: Array, default: () => [] },
+  selectedWarningRecordIds: { type: Array, default: () => [] },
+  selectedWarningConfigIds: { type: Array, default: () => [] },
   checkReports: { type: Array, default: () => [] },
   modeLabel: { type: Function, required: true },
   statusLabel: { type: Function, required: true },
   warehouseStatusLabel: { type: Function, required: true },
   warehouseStatusColor: { type: Function, required: true },
   warningTypeLabel: { type: Function, required: true },
+  canReverseMonthlyAction: { type: Boolean, default: false },
 });
 
-defineEmits([
+const emit = defineEmits([
+  "refresh",
   "submit-monthly",
+  "reset-monthly-form",
   "reset-warehouse-overview-filters",
   "open-warehouse-view",
   "apply-batch-warning-config",
@@ -485,8 +556,14 @@ defineEmits([
   "submit-warning-config",
   "reset-warning-filters",
   "warning-table-change",
+  "update:selected-warning-record-ids",
+  "update:selected-warning-config-ids",
   "remove-warning-config",
+  "remove-selected-warning-configs",
   "mark-warning-handled",
+  "mark-selected-warning-handled",
+  "remove-warning-record",
+  "remove-selected-warning-records",
 ]);
 
 const viewMeta = computed(() => ({
@@ -514,6 +591,17 @@ const viewMeta = computed(() => ({
 const pendingWarnings = computed(() =>
   (props.warningRecords || []).filter((item) => item.status !== "handled").length
 );
+const availableMonthlyActionOptions = computed(() =>
+  (props.monthlyActionOptions || []).map((item) =>
+    item.value === "reverse" && !props.canReverseMonthlyAction
+      ? { ...item, disabled: true }
+      : item
+  )
+);
+const warningConfigRowSelection = computed(() => ({
+  selectedRowKeys: props.selectedWarningConfigIds || [],
+  onChange: (keys) => emit("update:selected-warning-config-ids", keys),
+}));
 
 const reportPreviewVisible = ref(false);
 const selectedMonthlyRecord = ref(null);
@@ -530,15 +618,168 @@ function formatIssue(issue) {
 }
 
 function exportCheckReport() {
-  const payload = JSON.stringify(props.checkReports || [], null, 2);
-  const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
+  downloadCsv(
+    `warehouse-check-report-${props.auditForm.month || "latest"}.csv`,
+    ["核查时间", "库房", "结果", "异常数", "处理建议", "异常明细"],
+    buildCheckReportRows()
+  );
+}
+
+function printCheckReport() {
+  printTableReport(
+    "库房核查报告",
+    ["核查时间", "库房", "结果", "异常数", "处理建议", "异常明细"],
+    buildCheckReportRows()
+  );
+}
+
+function toggleWarningRecordSelection(id, checked) {
+  const current = new Set(props.selectedWarningRecordIds || []);
+  if (checked) {
+    current.add(id);
+  } else {
+    current.delete(id);
+  }
+  emit("update:selected-warning-record-ids", Array.from(current));
+}
+
+function buildCheckIssueText(report) {
+  const issues = Array.isArray(report?.issues) ? report.issues : [];
+  if (!issues.length) return "未发现异常";
+  return issues.map((issue) => formatIssue(issue)).join("；");
+}
+
+function escapeCsvValue(value) {
+  const normalized = String(value ?? "").replace(/"/g, "\"\"");
+  return `"${normalized}"`;
+}
+
+function buildCheckReportRows() {
+  return (props.checkReports || []).map((item) => [
+    formatDateTime(item.checkTime),
+    item.warehouseCode || "全部库房",
+    item.result === "abnormal" ? "异常待处理" : "核查通过",
+    item.issues?.length || 0,
+    item.suggestion || "无处理建议",
+    buildCheckIssueText(item),
+  ]);
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("\"", "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function downloadCsv(fileName, headers, rows) {
+  const csv = [headers, ...rows]
+    .map((row) => row.map((cell) => escapeCsvValue(cell)).join(","))
+    .join("\n");
+  const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `warehouse-check-report-${props.auditForm.month || "latest"}.json`;
+  link.download = fileName;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(link.href);
+}
+
+function printTableReport(title, headers, rows) {
+  const tableHeader = headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("");
+  const tableRows = rows.length
+    ? rows
+      .map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`)
+      .join("")
+    : `<tr><td colspan="${headers.length}" style="text-align:center">暂无数据</td></tr>`;
+  const printWindow = window.open("", "_blank", "width=1024,height=768");
+  if (!printWindow) return;
+  printWindow.document.write(`
+    <html>
+      <head>
+        <title>${escapeHtml(title)}</title>
+        <style>
+          body { font-family: "Microsoft YaHei", sans-serif; padding: 24px; color: #1f2937; }
+          h1 { margin: 0 0 16px; font-size: 20px; }
+          p { margin: 0 0 16px; color: #6b7280; font-size: 12px; }
+          table { width: 100%; border-collapse: collapse; font-size: 12px; }
+          th, td { border: 1px solid #d9d9d9; padding: 8px; vertical-align: top; text-align: left; }
+          th { background: #f5f5f5; }
+        </style>
+      </head>
+      <body>
+        <h1>${escapeHtml(title)}</h1>
+        <p>生成时间：${escapeHtml(formatDateTime(new Date()))}</p>
+        <table>
+          <thead><tr>${tableHeader}</tr></thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      </body>
+    </html>
+  `);
+  printWindow.document.close();
+  printWindow.focus();
+  printWindow.print();
+}
+
+function buildMonthlyReportRows() {
+  return (props.monthlyRecords || []).map((item) => [
+    item.month || "-",
+    item.warehouseCode || "-",
+    props.modeLabel(item.action),
+    item.actor || "-",
+    formatDateTime(item.operateTime),
+    props.statusLabel(item.status),
+    item.reportUrl || "-",
+    item.remark || "-",
+  ]);
+}
+
+function exportMonthlyReport() {
+  downloadCsv(
+    `warehouse-monthly-report-${props.monthlyForm.month || "latest"}.csv`,
+    ["月份", "库房", "操作类型", "操作人", "操作时间", "状态", "报表文件", "操作说明"],
+    buildMonthlyReportRows()
+  );
+}
+
+function printMonthlyReport() {
+  printTableReport(
+    "库房月结记录",
+    ["月份", "库房", "操作类型", "操作人", "操作时间", "状态", "报表文件", "操作说明"],
+    buildMonthlyReportRows()
+  );
+}
+
+function buildWarningReportRows() {
+  return (props.warningRecords || []).map((item) => [
+    item.materialCode || "-",
+    props.warningTypeLabel(item.warningType),
+    item.currentQty ?? "-",
+    item.warehouseCode || "-",
+    item.status === "handled" ? "已处理" : "待处理",
+    formatDateTime(item.warningTime),
+    item.remark || "-",
+  ]);
+}
+
+function exportWarningReport() {
+  downloadCsv(
+    `warehouse-warning-report-${props.warningFilters.warehouseCode || "all"}.csv`,
+    ["物资编码", "预警类型", "当前库存", "库房", "状态", "预警时间", "处理备注"],
+    buildWarningReportRows()
+  );
+}
+
+function printWarningReport() {
+  printTableReport(
+    "库存预警报告",
+    ["物资编码", "预警类型", "当前库存", "库房", "状态", "预警时间", "处理备注"],
+    buildWarningReportRows()
+  );
 }
 
 function openMonthlyReport(record) {
@@ -557,3 +798,9 @@ function handleReportPreviewChange(open) {
   }
 }
 </script>
+
+<style scoped>
+.datetime-cell {
+  white-space: nowrap;
+}
+</style>

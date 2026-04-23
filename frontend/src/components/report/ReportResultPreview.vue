@@ -11,15 +11,6 @@
         </a-tag>
       </div>
 
-      <a-row v-if="normalizedResult.metrics.length" :gutter="[12, 12]" style="margin-bottom: 12px">
-        <a-col v-for="item in normalizedResult.metrics" :key="item.label" :xs="24" :md="12">
-          <div class="dashboard-note-card">
-            <strong>{{ item.value }}</strong>
-            <p>{{ item.label }}</p>
-          </div>
-        </a-col>
-      </a-row>
-
       <div v-if="normalizedResult.preview" class="print-preview">
         <div class="print-preview__toolbar">
           <a-tag color="blue">{{ normalizedResult.preview.paperSize }}</a-tag>
@@ -30,6 +21,10 @@
         <div class="print-preview__sheet-wrap">
           <div :class="['print-preview__sheet', normalizedResult.preview.orientation === 'landscape' ? 'is-landscape' : 'is-portrait']">
             <div :class="['print-preview__page', `margin-${normalizedResult.preview.margin || 'normal'}`]">
+              <div v-if="normalizedResult.preview.watermark" class="print-preview__watermark">
+                {{ normalizedResult.preview.watermark }}
+              </div>
+
               <div class="print-preview__header">
                 <div>
                   <h4 class="print-preview__title">{{ normalizedResult.preview.title }}</h4>
@@ -37,14 +32,42 @@
                 </div>
                 <div class="print-preview__meta">
                   <span>{{ normalizedResult.preview.templateName }}</span>
-                  <span>{{ normalizedResult.preview.generatedAt }}</span>
+                  <span>{{ formatDateTime(normalizedResult.preview.generatedAt) }}</span>
+                </div>
+              </div>
+
+              <div v-if="normalizedResult.preview.summary" class="print-preview__summary">
+                <div>
+                  <span>总行数</span>
+                  <strong>{{ normalizedResult.preview.summary.totalRows || 0 }}</strong>
+                </div>
+                <div>
+                  <span>生成时间</span>
+                  <strong>{{ formatDateTime(normalizedResult.preview.summary.generatedAt || normalizedResult.preview.generatedAt) }}</strong>
                 </div>
               </div>
 
               <div v-if="normalizedResult.preview.fields?.length" class="print-preview__info">
                 <div v-for="item in normalizedResult.preview.fields" :key="item.label">
                   <span>{{ item.label }}</span>
-                  <strong>{{ item.value || "-" }}</strong>
+                  <strong>{{ formatLabeledValue(item.label, item.value) }}</strong>
+                </div>
+              </div>
+
+              <div v-if="normalizedResult.preview.table?.columns?.length" class="print-preview__table">
+                <div class="print-preview__table-head" :style="tableGridStyle(normalizedResult.preview.table.columns.length)">
+                  <span v-for="column in normalizedResult.preview.table.columns" :key="column">{{ column }}</span>
+                </div>
+                <div
+                  v-for="item in normalizedResult.preview.table.rows || []"
+                  :key="item.key"
+                  class="print-preview__table-row"
+                  :style="tableGridStyle(normalizedResult.preview.table.columns.length)"
+                >
+                  <span v-for="(cell, index) in item.cells" :key="`${item.key}-${index}`">{{ cell }}</span>
+                </div>
+                <div v-if="!(normalizedResult.preview.table.rows || []).length" class="print-preview__empty">
+                  暂无可预览数据
                 </div>
               </div>
 
@@ -77,6 +100,15 @@
         </div>
       </div>
 
+      <a-row v-if="normalizedResult.metrics.length" :gutter="[12, 12]" style="margin-bottom: 12px">
+        <a-col v-for="item in normalizedResult.metrics" :key="item.label" :xs="24" :md="12">
+          <div class="dashboard-note-card">
+            <strong>{{ item.value }}</strong>
+            <p>{{ item.label }}</p>
+          </div>
+        </a-col>
+      </a-row>
+
       <a-list
         v-if="normalizedResult.items.length"
         :data-source="normalizedResult.items"
@@ -85,7 +117,7 @@
       >
         <template #renderItem="{ item }">
           <a-list-item>
-            <a-list-item-meta :title="item.label" :description="item.value" />
+            <a-list-item-meta :title="item.label" :description="formatLabeledValue(item.label, item.value)" />
           </a-list-item>
         </template>
       </a-list>
@@ -97,6 +129,7 @@
 
 <script setup>
 import { computed } from "vue";
+import { formatDateTime } from "../../utils/date";
 
 const props = defineProps({
   content: {
@@ -125,5 +158,16 @@ function marginLabel(value) {
     normal: "标准边距",
     wide: "宽边距",
   }[value] || value || "-";
+}
+
+function tableGridStyle(count) {
+  return { gridTemplateColumns: `repeat(${Math.max(count || 1, 1)}, minmax(0, 1fr))` };
+}
+
+function formatLabeledValue(label, value) {
+  if (/(时间|日期)/.test(String(label || ""))) {
+    return formatDateTime(value);
+  }
+  return value === undefined || value === null || value === "" ? "-" : value;
 }
 </script>

@@ -12,6 +12,7 @@
     "dev:frontend": "npm run dev --workspace frontend",
     "dev:backend": "npm run dev --workspace backend",
     "build": "npm run build --workspace frontend",
+    "audit:prd": "node scripts/prd-alignment-audit.mjs",
     "start": "npm run start --workspace backend"
   },
   "devDependencies": {

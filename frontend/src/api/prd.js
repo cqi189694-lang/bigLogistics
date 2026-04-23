@@ -8,6 +8,25 @@ export function fetchModuleRecords(moduleKey, params = {}) {
   return http.get(`/prd/${moduleKey}/records`, { params });
 }
 
+export async function fetchAllModuleRecords(moduleKey, params = {}) {
+  const pageSize = Math.max(Number(params.pageSize || 500), 1);
+  const rows = [];
+  let page = 1;
+  let total = Number.POSITIVE_INFINITY;
+
+  while (rows.length < total) {
+    const result = await fetchModuleRecords(moduleKey, { ...params, page, pageSize });
+    const pageRows = Array.isArray(result?.data) ? result.data : [];
+    if (!pageRows.length) break;
+    rows.push(...pageRows);
+    total = Number(result?.total || rows.length);
+    if (pageRows.length < pageSize) break;
+    page += 1;
+  }
+
+  return rows;
+}
+
 export function createModuleRecord(moduleKey, payload) {
   return http.post(`/prd/${moduleKey}/records`, payload);
 }
@@ -57,7 +76,7 @@ export function saveWorkflow(moduleKey, payload) {
 }
 
 export function exportModule(moduleKey, params = {}) {
-  return http.get(`/prd/${moduleKey}/export`, { params });
+  return http.get(`/prd/${moduleKey}/export`, { params, responseType: "blob" });
 }
 
 export function printModule(moduleKey, payload = {}) {

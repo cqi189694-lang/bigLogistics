@@ -1,6 +1,24 @@
 {
   "users": [
     {
+      "id": 3,
+      "username": "admin",
+      "passwordHash": "8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918",
+      "realName": "超级管理员",
+      "phone": "13800000000",
+      "email": "admin@biglogistics.local",
+      "orgId": 1,
+      "status": 1,
+      "deleteFlag": 0,
+      "forceChangePassword": 0,
+      "roleIds": [
+        1
+      ],
+      "directPermissionIds": [],
+      "createTime": "2026-04-17T00:00:00.000Z",
+      "updateTime": "2026-04-17T00:00:00.000Z"
+    },
+    {
       "id": 1,
       "username": "admin_01",
       "passwordHash": "93e03ce61a769dc67113f9446f07f5c6f65e0d83ea5428ca9f2e3719f6fefc38",
@@ -76,7 +94,61 @@
         7,
         8,
         9,
-        10
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64
       ],
       "preset": 1,
       "deleteFlag": 0,
@@ -94,7 +166,61 @@
         4,
         7,
         8,
-        9
+        9,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64
       ],
       "preset": 1,
       "deleteFlag": 0,
@@ -107,7 +233,24 @@
       "roleDesc": "仅可查看授权数据",
       "permissionIds": [
         9,
-        10
+        10,
+        15,
+        17,
+        19,
+        21,
+        23,
+        25,
+        27,
+        29,
+        31,
+        33,
+        37,
+        41,
+        45,
+        49,
+        53,
+        57,
+        61
       ],
       "preset": 1,
       "deleteFlag": 0,
@@ -193,6 +336,438 @@
       "permName": "查看总部数据",
       "permCode": "sys:data:org:root",
       "permType": 2,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 11,
+      "permName": "组织查询",
+      "permCode": "sys:org:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 12,
+      "permName": "角色查询",
+      "permCode": "sys:role:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 13,
+      "permName": "权限查询",
+      "permCode": "sys:permission:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 14,
+      "permName": "操作日志查询",
+      "permCode": "sys:log:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 15,
+      "permName": "企业档案查询",
+      "permCode": "sys:master:enterprise:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 16,
+      "permName": "企业档案维护",
+      "permCode": "sys:master:enterprise:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 17,
+      "permName": "物资分类查询",
+      "permCode": "sys:master:category:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 18,
+      "permName": "物资分类维护",
+      "permCode": "sys:master:category:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 19,
+      "permName": "物资档案查询",
+      "permCode": "sys:master:material:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 20,
+      "permName": "物资档案维护",
+      "permCode": "sys:master:material:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 21,
+      "permName": "供货目录查询",
+      "permCode": "sys:master:supply-catalog:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 22,
+      "permName": "供货目录维护",
+      "permCode": "sys:master:supply-catalog:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 23,
+      "permName": "库房档案查询",
+      "permCode": "sys:master:warehouse:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 24,
+      "permName": "库房档案维护",
+      "permCode": "sys:master:warehouse:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 25,
+      "permName": "基础字典查询",
+      "permCode": "sys:master:dictionary:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 26,
+      "permName": "基础字典维护",
+      "permCode": "sys:master:dictionary:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 27,
+      "permName": "库存期初查询",
+      "permCode": "sys:master:opening:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 28,
+      "permName": "库存期初维护",
+      "permCode": "sys:master:opening:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 29,
+      "permName": "会计期间查询",
+      "permCode": "sys:master:period:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 30,
+      "permName": "会计期间维护",
+      "permCode": "sys:master:period:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 31,
+      "permName": "单据号规则查询",
+      "permCode": "sys:master:bill-rule:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 32,
+      "permName": "单据号规则维护",
+      "permCode": "sys:master:bill-rule:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 33,
+      "permName": "采购订单查看",
+      "permCode": "sys:biz:purchase:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 34,
+      "permName": "采购订单维护",
+      "permCode": "sys:biz:purchase:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 35,
+      "permName": "采购订单审批",
+      "permCode": "sys:biz:purchase:approve",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 36,
+      "permName": "采购订单审批流配置",
+      "permCode": "sys:biz:purchase:workflow",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 37,
+      "permName": "科室请领查看",
+      "permCode": "sys:biz:requisition:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 38,
+      "permName": "科室请领维护",
+      "permCode": "sys:biz:requisition:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 39,
+      "permName": "科室请领审批",
+      "permCode": "sys:biz:requisition:approve",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 40,
+      "permName": "科室请领审批流配置",
+      "permCode": "sys:biz:requisition:workflow",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 41,
+      "permName": "一级库入库查看",
+      "permCode": "sys:biz:stock-in:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 42,
+      "permName": "一级库入库维护",
+      "permCode": "sys:biz:stock-in:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 43,
+      "permName": "一级库入库审批",
+      "permCode": "sys:biz:stock-in:approve",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 44,
+      "permName": "一级库入库审批流配置",
+      "permCode": "sys:biz:stock-in:workflow",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 45,
+      "permName": "一级库出库查看",
+      "permCode": "sys:biz:stock-out:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 46,
+      "permName": "一级库出库维护",
+      "permCode": "sys:biz:stock-out:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 47,
+      "permName": "一级库出库审批",
+      "permCode": "sys:biz:stock-out:approve",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 48,
+      "permName": "一级库出库审批流配置",
+      "permCode": "sys:biz:stock-out:workflow",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 49,
+      "permName": "一级库盘点查看",
+      "permCode": "sys:biz:stock-check:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 50,
+      "permName": "一级库盘点维护",
+      "permCode": "sys:biz:stock-check:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 51,
+      "permName": "一级库盘点审批",
+      "permCode": "sys:biz:stock-check:approve",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 52,
+      "permName": "一级库盘点审批流配置",
+      "permCode": "sys:biz:stock-check:workflow",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 53,
+      "permName": "一级库退货查看",
+      "permCode": "sys:biz:return:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 54,
+      "permName": "一级库退货维护",
+      "permCode": "sys:biz:return:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 55,
+      "permName": "一级库退货审批",
+      "permCode": "sys:biz:return:approve",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 56,
+      "permName": "一级库退货审批流配置",
+      "permCode": "sys:biz:return:workflow",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 57,
+      "permName": "一级库报损查看",
+      "permCode": "sys:biz:loss:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 58,
+      "permName": "一级库报损维护",
+      "permCode": "sys:biz:loss:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 59,
+      "permName": "一级库报损审批",
+      "permCode": "sys:biz:loss:approve",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 60,
+      "permName": "一级库报损审批流配置",
+      "permCode": "sys:biz:loss:workflow",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 61,
+      "permName": "一级库报溢查看",
+      "permCode": "sys:biz:overflow:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 62,
+      "permName": "一级库报溢维护",
+      "permCode": "sys:biz:overflow:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 63,
+      "permName": "一级库报溢审批",
+      "permCode": "sys:biz:overflow:approve",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 64,
+      "permName": "一级库报溢审批流配置",
+      "permCode": "sys:biz:overflow:workflow",
+      "permType": 1,
       "parentId": null,
       "deleteFlag": 0
     }

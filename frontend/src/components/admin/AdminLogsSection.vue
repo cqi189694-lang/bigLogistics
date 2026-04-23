@@ -49,12 +49,20 @@
         :pagination="pagination"
         :loading="loading"
         @change="$emit('table-change', $event)"
-      />
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'operateTime' || column.key === 'createTime' || column.key === 'updateTime'">
+            <span class="datetime-cell">{{ formatDateTime(record[column.dataIndex]) }}</span>
+          </template>
+        </template>
+      </a-table>
     </a-card>
   </div>
 </template>
 
 <script setup>
+import { formatDateTime } from "../../utils/date";
+
 defineProps({
   filters: { type: Object, default: null },
   typeOptions: { type: Array, default: () => [] },
@@ -66,3 +74,9 @@ defineProps({
 
 defineEmits(["refresh", "query", "reset", "table-change"]);
 </script>
+
+<style scoped>
+.datetime-cell {
+  white-space: nowrap;
+}
+</style>

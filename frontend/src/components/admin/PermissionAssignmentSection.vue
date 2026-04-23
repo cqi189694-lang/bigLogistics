@@ -58,7 +58,7 @@
         </a-table>
       </a-card>
 
-      <a-card :bordered="false" class="page-card" title="角色与权限分配">
+      <a-card :bordered="false" class="page-card" title="角色分配">
         <template v-if="selectedUsers.length">
           <div class="selected-user-tags">
             <a-tag v-for="user in selectedUsers" :key="user.id" color="blue">
@@ -72,7 +72,7 @@
             show-icon
             style="margin-bottom: 16px"
             message="当前为批量角色分配"
-            description="保存后会将所选用户的角色统一更新为右侧勾选结果，权限会按角色实时生效。"
+            description="保存后会将所选用户的角色统一更新为右侧勾选结果，生效权限将按角色自动汇总。"
           />
 
           <a-form layout="vertical">
@@ -88,33 +88,27 @@
               </div>
             </a-form-item>
 
-            <a-form-item label="直接权限">
-              <div class="selection-panel">
-                <a-checkbox-group v-model:value="assignmentForm.directPermissionIds">
-                  <a-row>
-                    <a-col v-for="item in permissionOptions" :key="item.value" :span="24">
-                      <a-checkbox :value="item.value">{{ item.label }}</a-checkbox>
-                    </a-col>
-                  </a-row>
-                </a-checkbox-group>
-              </div>
-            </a-form-item>
-
-            <a-form-item label="权限结果预览">
+            <a-form-item label="生效权限预览">
               <div class="permission-preview-list">
                 <a-tag v-for="item in permissionPreview" :key="item.id" color="processing">
                   {{ item.permName }} / {{ item.permCode }}
                 </a-tag>
                 <span v-if="permissionPreview.length === 0" class="page-description">
-                  当前未勾选角色，暂无生效权限。
+                  当前未分配角色，暂无生效权限。
                 </span>
               </div>
             </a-form-item>
           </a-form>
 
-          <a-button type="primary" :loading="submitLoading" @click="$emit('save')">
-            保存权限分配
+          <a-button v-if="canSave" type="primary" :loading="submitLoading" @click="$emit('save')">
+            保存角色分配
           </a-button>
+          <a-alert
+            v-else
+            type="info"
+            show-icon
+            message="当前账号仅可查看生效权限，无法保存角色分配。"
+          />
         </template>
 
         <a-empty v-else description="请先在左侧选择一个或多个用户" />
@@ -134,10 +128,10 @@ defineProps({
   rowSelection: { type: Object, default: () => ({}) },
   selectedUsers: { type: Array, default: () => [] },
   roleOptions: { type: Array, default: () => [] },
-  permissionOptions: { type: Array, default: () => [] },
   permissionPreview: { type: Array, default: () => [] },
   assignmentForm: { type: Object, required: true },
   submitLoading: { type: Boolean, default: false },
+  canSave: { type: Boolean, default: false },
 });
 
 defineEmits(["query", "reset", "table-change", "save"]);

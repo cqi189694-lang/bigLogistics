@@ -21,15 +21,13 @@
         </a-col>
         <a-col :span="24">
           <a-form-item label="权限范围" name="permissionIds">
-            <div class="selection-panel">
-              <a-checkbox-group v-model:value="state.form.permissionIds">
-                <a-row>
-                  <a-col v-for="item in permissionOptions" :key="item.value" :span="12">
-                    <a-checkbox :value="item.value">{{ item.label }}</a-checkbox>
-                  </a-col>
-                </a-row>
-              </a-checkbox-group>
-            </div>
+            <a-select
+              v-model:value="state.form.permissionIds"
+              mode="multiple"
+              allow-clear
+              placeholder="请选择角色权限"
+              :options="permissionOptions"
+            />
           </a-form-item>
         </a-col>
       </a-row>

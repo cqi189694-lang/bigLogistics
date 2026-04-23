@@ -12,12 +12,14 @@ const {
   SysUserPerm,
   SysRolePerm,
   SysOperationLog,
+  FirstWarehouseArchive,
 } = models;
 
 const usernameReg = /^[A-Za-z0-9_]{6,20}$/;
 const phoneReg = /^1\d{10}$/;
 const emailReg = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const orgCodeReg = /^[A-Za-z0-9]{4,10}$/;
+const DEFAULT_PASSWORD = "123456a";
 
 function now() {
   return new Date();
@@ -38,6 +40,16 @@ function getOperator(payload = {}) {
 
 function getIpAddress(payload = {}) {
   return payload.ipAddress || "127.0.0.1";
+}
+
+function hasActorPermission(payload = {}, code) {
+  return Array.isArray(payload.actorPermissionCodes) && payload.actorPermissionCodes.includes(code);
+}
+
+function ensureActorPermission(payload, code, message) {
+  if (!hasActorPermission(payload, code)) {
+    throw new HttpError(403, message);
+  }
 }
 
 async function logOperation(payload, transaction) {
@@ -138,6 +150,65 @@ async function ensureOrganization(orgId, transaction) {
     throw new HttpError(400, "所选组织无效，请重新选择");
   }
   return org;
+}
+
+async function ensurePermissionParent(permissionId, parentId, transaction) {
+  if (!parentId) return null;
+
+  const permissions = await SysPermission.findAll({
+    where: { delete_flag: 0 },
+    transaction,
+  });
+  const parent = permissions.find((item) => Number(item.id) === Number(parentId));
+  if (!parent) {
+    throw new HttpError(400, "所选权限无效，请重新选择");
+  }
+  if (permissionId && Number(permissionId) === Number(parentId)) {
+    throw new HttpError(400, "父级权限不可为自身子权限，请勿非法调整");
+  }
+
+  let cursor = parent.parent_id;
+  while (cursor) {
+    if (permissionId && Number(cursor) === Number(permissionId)) {
+      throw new HttpError(400, "父级权限不可为自身子权限，请勿非法调整");
+    }
+    const current = permissions.find((item) => Number(item.id) === Number(cursor));
+    if (!current) break;
+    cursor = current.parent_id;
+  }
+
+  return parent;
+}
+
+async function getUserAssociationIssues(userIds, transaction) {
+  if (!userIds.length) return new Map();
+
+  const [leaderOrgs, warehouseManagers] = await Promise.all([
+    SysOrg.findAll({
+      where: { leader_id: userIds, delete_flag: 0 },
+      transaction,
+    }),
+    FirstWarehouseArchive.findAll({
+      where: { manager_user_id: userIds, delete_flag: 0 },
+      transaction,
+    }),
+  ]);
+
+  const issues = new Map();
+  const appendIssue = (userId, text) => {
+    if (!issues.has(userId)) issues.set(userId, []);
+    issues.get(userId).push(text);
+  };
+
+  leaderOrgs.forEach((item) => {
+    appendIssue(item.leader_id, `组织负责人：${item.org_name}`);
+  });
+
+  warehouseManagers.forEach((item) => {
+    appendIssue(item.manager_user_id, `库房管理员：${item.warehouse_name || item.warehouse_code}`);
+  });
+
+  return issues;
 }
 
 async function getRoleBindings(userIds) {
@@ -386,31 +457,41 @@ export async function createUserService(payload) {
     throw new HttpError(400, "请完善必填信息");
   }
   if (payload.phone && !phoneReg.test(payload.phone)) {
-    throw new HttpError(400, "手机号格式不正确，请核对后输入");
+    throw new HttpError(400, "请输入合法手机号");
   }
   if (payload.email && !emailReg.test(payload.email)) {
-    throw new HttpError(400, "邮箱格式不正确，请核对后输入");
+    throw new HttpError(400, "请输入合法邮箱");
   }
 
   const transaction = await sequelize.transaction();
 
   try {
     const exists = await SysUser.findOne({
-      where: { username: payload.username.trim(), delete_flag: 0 },
+      where: { username: payload.username.trim() },
       transaction,
     });
+    if (exists?.delete_flag === 1) {
+      throw new HttpError(409, "该用户名已被历史删除用户占用，请更换用户名后重试");
+    }
     if (exists) {
       throw new HttpError(409, "用户名已存在/不符合规范，请修改后重试");
     }
 
     await ensureOrganization(payload.orgId, transaction);
-    await ensureRoleIds((payload.roleIds || []).map(Number), transaction);
-    await ensurePermissionIds((payload.directPermissionIds || []).map(Number), transaction);
+    const roleIds = (payload.roleIds || []).map(Number);
+    const directPermissionIds = (payload.directPermissionIds || []).map(Number);
+
+    if (roleIds.length || directPermissionIds.length) {
+      ensureActorPermission(payload, "sys:permission:assign", "无权限分配角色或直接权限");
+    }
+
+    await ensureRoleIds(roleIds, transaction);
+    await ensurePermissionIds(directPermissionIds, transaction);
 
     const user = await SysUser.create(
       {
         username: payload.username.trim(),
-        password: hashPassword("123456a"),
+        password: hashPassword(DEFAULT_PASSWORD),
         real_name: payload.realName.trim(),
         phone: payload.phone?.trim() || "",
         email: payload.email?.trim() || "",
@@ -423,8 +504,6 @@ export async function createUserService(payload) {
       { transaction }
     );
 
-    const roleIds = (payload.roleIds || []).map(Number);
-    const directPermissionIds = (payload.directPermissionIds || []).map(Number);
     if (roleIds.length) {
       await SysUserRole.bulkCreate(
         roleIds.map((roleId) => ({
@@ -445,22 +524,27 @@ export async function createUserService(payload) {
         { transaction }
       );
     }
-
     await logOperation(
       {
         ...payload,
         operateType: "新增用户",
         targetType: "user",
         targetId: user.id,
-        operateContent: `新增用户 ${user.username}`,
+        operateContent: `新增用户 ${user.username}，默认密码为 ${DEFAULT_PASSWORD}`,
       },
       transaction
     );
 
     await transaction.commit();
-    return getUserService(user.id);
+    return {
+      ...(await getUserService(user.id)),
+      defaultPassword: DEFAULT_PASSWORD,
+    };
   } catch (error) {
     await transaction.rollback();
+    if (error?.name === "SequelizeUniqueConstraintError") {
+      throw new HttpError(409, "用户名已存在，请修改后重试");
+    }
     throw error;
   }
 }
@@ -478,11 +562,29 @@ export async function updateUserService(id, payload) {
     if (payload.username && payload.username !== user.username) {
       throw new HttpError(400, "用户名不可修改");
     }
+    const touchesUserProfile =
+      payload.realName !== undefined ||
+      payload.phone !== undefined ||
+      payload.email !== undefined ||
+      payload.orgId !== undefined;
+    const touchesPermissionAssignment =
+      payload.roleIds !== undefined || payload.directPermissionIds !== undefined;
+
+    if (touchesUserProfile) {
+      ensureActorPermission(payload, "sys:user:edit", "无权限编辑用户基础信息");
+    }
+    if (touchesPermissionAssignment) {
+      ensureActorPermission(payload, "sys:permission:assign", "无权限分配角色或直接权限");
+    }
+
     if (payload.phone && !phoneReg.test(payload.phone)) {
-      throw new HttpError(400, "手机号格式不正确，请核对后输入");
+      throw new HttpError(400, "请输入合法手机号");
     }
     if (payload.email && !emailReg.test(payload.email)) {
-      throw new HttpError(400, "邮箱格式不正确，请核对后输入");
+      throw new HttpError(400, "请输入合法邮箱");
+    }
+    if (payload.realName !== undefined && String(payload.realName).trim() === "") {
+      throw new HttpError(400, "请完善必填信息");
     }
 
     if (payload.orgId !== undefined) {
@@ -496,9 +598,15 @@ export async function updateUserService(id, payload) {
     await ensureRoleIds(roleIds || [], transaction);
     await ensurePermissionIds(directPermissionIds || [], transaction);
 
-    user.real_name = payload.realName?.trim() || user.real_name;
-    user.phone = payload.phone?.trim() ?? user.phone;
-    user.email = payload.email?.trim() ?? user.email;
+    if (payload.realName !== undefined) {
+      user.real_name = payload.realName.trim();
+    }
+    if (payload.phone !== undefined) {
+      user.phone = payload.phone?.trim() || "";
+    }
+    if (payload.email !== undefined) {
+      user.email = payload.email?.trim() || "";
+    }
     user.update_time = now();
     await user.save({ transaction });
 
@@ -557,17 +665,19 @@ export async function setUserStatusService(ids, status, payload = {}) {
       where: { id: targetIds, delete_flag: 0 },
       transaction,
     });
+    if (users.length !== targetIds.length) {
+      throw new HttpError(404, "用户不存在");
+    }
 
-    const blocked = users.filter(
-      (item) => Number(status) === 0 && item.username === "admin_01"
-    );
-    if (blocked.length) {
-      throw new HttpError(
-        400,
-        `该用户存在未完成业务，无法禁用，请先处理相关业务：${blocked
-          .map((item) => item.username)
-          .join(", ")}`
-      );
+    if (Number(status) === 0) {
+      const issuesByUserId = await getUserAssociationIssues(targetIds, transaction);
+      const blocked = users
+        .filter((item) => (issuesByUserId.get(item.id) || []).length > 0)
+        .map((item) => `${item.username}（${issuesByUserId.get(item.id).join("；")}）`);
+
+      if (blocked.length) {
+        throw new HttpError(400, `该用户存在职责关联，无法禁用，请先解除关联：${blocked.join("，")}`);
+      }
     }
 
     for (const user of users) {
@@ -605,7 +715,7 @@ export async function resetPasswordService(ids, payload = {}) {
     });
 
     for (const user of users) {
-      user.password = hashPassword("123456a");
+      user.password = hashPassword(DEFAULT_PASSWORD);
       user.update_time = now();
       await user.save({ transaction });
     }
@@ -624,7 +734,7 @@ export async function resetPasswordService(ids, payload = {}) {
 
     return {
       users: await Promise.all(users.map((item) => getUserService(item.id))),
-      defaultPassword: "123456a",
+      defaultPassword: DEFAULT_PASSWORD,
     };
   } catch (error) {
     await transaction.rollback();
@@ -641,6 +751,12 @@ export async function deleteUserService(id, payload = {}) {
       transaction,
     });
     if (!user) throw new HttpError(404, "用户不存在");
+
+    const issuesByUserId = await getUserAssociationIssues([user.id], transaction);
+    const issues = issuesByUserId.get(user.id) || [];
+    if (issues.length) {
+      throw new HttpError(400, `该用户存在职责关联，无法删除，请先解除关联：${issues.join("；")}`);
+    }
 
     user.delete_flag = 1;
     user.status = 0;
@@ -1133,6 +1249,8 @@ export async function createPermissionService(payload) {
       throw new HttpError(409, "权限编码已存在，请修改后重试");
     }
 
+    await ensurePermissionParent(null, payload.parentId ? Number(payload.parentId) : null, transaction);
+
     const permission = await SysPermission.create(
       {
         perm_name: payload.permName.trim(),
@@ -1190,6 +1308,10 @@ export async function updatePermissionService(id, payload) {
       permission.perm_code = payload.permCode.trim();
     }
 
+    if (payload.parentId !== undefined) {
+      await ensurePermissionParent(permission.id, payload.parentId ? Number(payload.parentId) : null, transaction);
+    }
+
     permission.perm_name = payload.permName?.trim() || permission.perm_name;
     permission.perm_type = payload.permType ? Number(payload.permType) : permission.perm_type;
     permission.parent_id =
@@ -1236,7 +1358,7 @@ export async function deletePermissionService(id, payload = {}) {
       SysPermission.count({ where: { parent_id: permission.id, delete_flag: 0 }, transaction }),
     ]);
     if (inRole || inUser || hasChildren) {
-      throw new HttpError(400, "所选权限无效，请重新选择");
+      throw new HttpError(400, "该权限存在角色、用户或子权限关联，无法删除，请先解除关联");
     }
 
     permission.delete_flag = 1;

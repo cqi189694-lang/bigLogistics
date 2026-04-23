@@ -4,11 +4,10 @@ import {
   getBusinessLogsDirect,
   getBusinessOverviewDirect,
   deleteWarningConfigDirect,
-  hasDirectOrderModule,
+  deleteWarningRecordDirect,
   handleWarningRecordDirect,
   listCheckReportsDirect,
   listMonthlyRecordsDirect,
-  listDirectOrderSnapshots,
   listWarningConfigsDirect,
   listWarningRecordsDirect,
   runMonthlyActionDirect,
@@ -122,6 +121,68 @@ function getOrderApprovals(approvals, orderId) {
   return approvals.filter((item) => Number(item.orderId) === Number(orderId));
 }
 
+function resolveActor(payload = {}, currentUser = null, fallback = "system") {
+  return currentUser?.username || payload.actor || fallback;
+}
+
+function normalizeApprovalTimeLimit(value) {
+  if (value == null || value === "") return null;
+  const hours = Number(value);
+  if (!Number.isInteger(hours) || hours <= 0) {
+    throw new HttpError(400, "Workflow approval time limit must be a positive integer");
+  }
+  return hours;
+}
+
+function syncApprovalNodeState(approval) {
+  const approverStatuses = Array.isArray(approval.approverStatuses) ? approval.approverStatuses : [];
+  const approvedStatuses = approverStatuses.filter((item) => item.approvalResult === "approved");
+  const rejectedStatus = approverStatuses.find((item) => item.approvalResult === "rejected") || null;
+
+  approval.approvers = approverStatuses.map((item) => item.approver);
+
+  if (rejectedStatus) {
+    approval.approvalResult = "rejected";
+    approval.rejectReason = rejectedStatus.rejectReason || "";
+    approval.approvalTime = rejectedStatus.approvalTime || "";
+    approval.actor = rejectedStatus.actor || rejectedStatus.approver || "";
+    approval.pendingApprovers = [];
+    return approval;
+  }
+
+  const approved =
+    approval.approvalMode === "parallel"
+      ? approverStatuses.length > 0 && approvedStatuses.length === approverStatuses.length
+      : approvedStatuses.length > 0;
+
+  if (approved) {
+    const lastApproved = approvedStatuses
+      .slice()
+      .sort((a, b) => new Date(a.approvalTime || 0).getTime() - new Date(b.approvalTime || 0).getTime())
+      .pop();
+    approval.approvalResult = "approved";
+    approval.rejectReason = "";
+    approval.approvalTime = lastApproved?.approvalTime || "";
+    approval.actor = lastApproved?.actor || lastApproved?.approver || "";
+    approval.pendingApprovers = [];
+    return approval;
+  }
+
+  approval.approvalResult = "";
+  approval.rejectReason = "";
+  approval.approvalTime = "";
+  approval.actor = "";
+  approval.pendingApprovers = approverStatuses.filter((item) => !item.approvalResult).map((item) => item.approver);
+  return approval;
+}
+
+function findPendingApproverStatus(approval, actor) {
+  if (!approval) return null;
+  return (approval.approverStatuses || []).find(
+    (item) => item.approver === actor && !item.approvalResult
+  ) || null;
+}
+
 function createOrderNo(prefix, items) {
   return `${prefix}${dayToken()}${String(activeItems(items).length + 1).padStart(4, "0")}`;
 }
@@ -161,13 +222,111 @@ function logOperation(db, operateType, targetType, targetId, operateContent, act
   });
 }
 
-function listByFilters(items, query) {
+function matchIncludes(value, expected) {
+  const needle = toTrimmed(expected).toLowerCase();
+  if (!needle) return true;
+  return String(value ?? "").toLowerCase().includes(needle);
+}
+
+function matchEquals(value, expected) {
+  const normalizedExpected = toTrimmed(expected);
+  if (!normalizedExpected) return true;
+  return String(value ?? "") === normalizedExpected;
+}
+
+function getRelatedOrderNo(item) {
+  return item.relatedRequisitionNo || item.relatedStockInNo || item.relatedPurchaseNo || item.relatedHistoryNo || "";
+}
+
+function getOrderDateValue(item) {
+  const keys = [
+    "arrivalDeadline",
+    "requestTime",
+    "inboundTime",
+    "outboundTime",
+    "checkDate",
+    "returnDate",
+    "lossDate",
+    "overflowDate",
+    "createTime",
+  ];
+  const key = keys.find((field) => item[field]);
+  return key ? String(item[key]).slice(0, 10) : "";
+}
+
+function parseIdList(value) {
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => parseIdList(item));
+  }
+  return String(value ?? "")
+    .split(",")
+    .map((item) => Number(item.trim()))
+    .filter((item) => Number.isFinite(item));
+}
+
+function listByFilters(moduleKey, items, query) {
   const keyword = toTrimmed(query.keyword).toLowerCase();
   const status = toTrimmed(query.status);
+  const mode = toTrimmed(query.mode);
+  const startDate = toTrimmed(query.startDate);
+  const endDate = toTrimmed(query.endDate);
+
   return activeItems(items).filter((item) => {
     if (status && item.status !== status) return false;
-    if (!keyword) return true;
-    return JSON.stringify(item).toLowerCase().includes(keyword);
+    if (keyword && !JSON.stringify(item).toLowerCase().includes(keyword)) return false;
+    if (mode && item.mode !== mode) return false;
+
+    const orderDate = getOrderDateValue(item);
+    if (startDate && orderDate && orderDate < startDate) return false;
+    if (endDate && orderDate && orderDate > endDate) return false;
+
+    if (moduleKey === "purchase") {
+      if (!matchIncludes(item.purchaseDept, query.purchaseDept)) return false;
+      if (!matchEquals(item.supplierCode, query.supplierCode)) return false;
+    }
+
+    if (moduleKey === "requisition") {
+      if (!matchIncludes(item.requestDept, query.requestDept)) return false;
+      if (!matchIncludes(item.requisitionType, query.requisitionType)) return false;
+      if (!matchIncludes(item.requestUser, query.requestUser)) return false;
+    }
+
+    if (moduleKey === "stockIn") {
+      if (!matchIncludes(item.purchaseDept, query.purchaseDept)) return false;
+      if (!matchEquals(item.supplierCode, query.supplierCode)) return false;
+      if (!matchIncludes(item.deliveryNo, query.deliveryNo)) return false;
+      if (!matchIncludes(item.storekeeper, query.storekeeper)) return false;
+    }
+
+    if (moduleKey === "stockOut") {
+      if (!matchIncludes(item.useDept, query.useDept)) return false;
+      if (!matchIncludes(item.outboundType, query.outboundType)) return false;
+      if (!matchIncludes(getRelatedOrderNo(item), query.relatedNo)) return false;
+    }
+
+    if (moduleKey === "stockCheck") {
+      if (!matchEquals(item.warehouseCode, query.warehouseCode)) return false;
+      if (!matchIncludes(item.checker, query.checker)) return false;
+    }
+
+    if (moduleKey === "returnOrder") {
+      if (!matchIncludes(item.purchaseDept, query.purchaseDept)) return false;
+      if (!matchEquals(item.supplierCode, query.supplierCode)) return false;
+      if (!matchEquals(item.warehouseCode, query.warehouseCode)) return false;
+      if (!matchIncludes(getRelatedOrderNo(item), query.relatedNo)) return false;
+    }
+
+    if (moduleKey === "lossOrder") {
+      if (!matchEquals(item.warehouseCode, query.warehouseCode)) return false;
+      if (!matchIncludes(item.lossPerson, query.lossPerson)) return false;
+    }
+
+    if (moduleKey === "overflowOrder") {
+      if (!matchEquals(item.warehouseCode, query.warehouseCode)) return false;
+      if (!matchIncludes(item.overflowPerson, query.overflowPerson)) return false;
+    }
+
+    return true;
   });
 }
 
@@ -194,19 +353,28 @@ function getWorkflow(db, moduleKey) {
 
 function buildApprovalRecords(approvals, orderId, workflow) {
   for (const node of workflow) {
-    approvals.push({
+    approvals.push(syncApprovalNodeState({
       id: nextId(approvals),
       orderId,
       approvalNode: Number(node.node),
       nodeName: node.name,
       approvers: [...(node.approvers || [])],
+      approverStatuses: (node.approvers || []).map((approver) => ({
+        approver,
+        approvalResult: "",
+        rejectReason: "",
+        approvalTime: "",
+        actor: "",
+      })),
+      pendingApprovers: [...(node.approvers || [])],
       approvalMode: node.mode || "serial",
+      approvalTimeLimit: node.approvalTimeLimit == null ? null : Number(node.approvalTimeLimit),
       approvalResult: "",
       rejectReason: "",
       approvalTime: "",
       active: Number(node.node) === Number(workflow[0].node) ? 1 : 0,
       actor: "",
-    });
+    }));
   }
 }
 
@@ -749,30 +917,44 @@ export async function saveModuleWorkflow(moduleKey, workflow) {
       name: normalizeText(node.name, 30, "Workflow node name", true),
       approvers: Array.isArray(node.approvers) ? node.approvers.map((item) => toTrimmed(item)).filter(Boolean) : [],
       mode: node.mode === "parallel" ? "parallel" : "serial",
+      approvalTimeLimit: normalizeApprovalTimeLimit(node.approvalTimeLimit),
     }))
   );
 }
 
 export async function listOrders(moduleKey, query = {}) {
-  if (hasDirectOrderModule(moduleKey)) {
-    return listDirectOrderSnapshots(moduleKey, query);
-  }
   const db = await readBusinessDb();
-  const { orders } = getBuckets(db, moduleKey);
-  return listByFilters(orders, query);
+  const { orders, approvals } = getBuckets(db, moduleKey);
+  return listByFilters(moduleKey, orders, query).map((order) => {
+    const currentApproval = nextPendingApproval(approvals, order.id);
+    return {
+      ...order,
+      pendingApprovalNode: currentApproval?.approvalNode || null,
+      pendingApprovers: currentApproval?.pendingApprovers || [],
+      pendingApprovalMode: currentApproval?.approvalMode || "",
+      pendingApprovalTimeLimit: currentApproval?.approvalTimeLimit ?? null,
+    };
+  });
 }
 
 export async function getOrderDetail(moduleKey, id) {
   const db = await readBusinessDb();
-  const { orders } = getBuckets(db, moduleKey);
+  const { orders, approvals } = getBuckets(db, moduleKey);
   const order = activeItems(orders).find((item) => Number(item.id) === Number(id));
   if (!order) throw new HttpError(404, "Order not found");
-  return order;
+  const currentApproval = nextPendingApproval(approvals, order.id);
+  return {
+    ...order,
+    pendingApprovalNode: currentApproval?.approvalNode || null,
+    pendingApprovers: currentApproval?.pendingApprovers || [],
+    pendingApprovalMode: currentApproval?.approvalMode || "",
+    pendingApprovalTimeLimit: currentApproval?.approvalTimeLimit ?? null,
+  };
 }
 
-export async function createOrder(moduleKey, payload) {
+export async function createOrder(moduleKey, payload, currentUser = null) {
   const db = await readBusinessDb();
-  const actor = payload.actor || "system";
+  const actor = resolveActor(payload, currentUser);
   const order = createModuleOrder(db, moduleKey, payload, actor);
   const { approvals } = getBuckets(db, moduleKey);
   await writeBusinessDb(db);
@@ -780,7 +962,7 @@ export async function createOrder(moduleKey, payload) {
   return order;
 }
 
-export async function updateOrder(moduleKey, id, payload) {
+export async function updateOrder(moduleKey, id, payload, currentUser = null) {
   const db = await readBusinessDb();
   const { orders, approvals } = getBuckets(db, moduleKey);
   const index = orders.findIndex((item) => Number(item.id) === Number(id) && item.deleteFlag !== 1);
@@ -795,33 +977,35 @@ export async function updateOrder(moduleKey, id, payload) {
           differenceAmount: round2(normalized.lines.reduce((sum, line) => sum + Number(line.diffAmount || 0), 0)),
         }
       : summarize(normalized.lines);
+  const actor = resolveActor(payload, currentUser);
   orders[index] = { ...orders[index], ...normalized, ...summary, updateTime: nowISO() };
-  appendTimeline(orders[index], orders[index].status, "Order updated", payload.actor || "system");
-  logOperation(db, "updateOrder", moduleKey, orders[index].id, orders[index].orderNo, payload.actor || "system");
+  appendTimeline(orders[index], orders[index].status, "Order updated", actor);
+  logOperation(db, "updateOrder", moduleKey, orders[index].id, orders[index].orderNo, actor);
   await writeBusinessDb(db);
   await syncOrderSnapshotToDb(moduleKey, orders[index], getOrderApprovals(approvals, orders[index].id));
   return orders[index];
 }
 
-export async function deleteOrder(moduleKey, id) {
+export async function deleteOrder(moduleKey, id, currentUser = null) {
   const db = await readBusinessDb();
   const { orders, approvals } = getBuckets(db, moduleKey);
   const order = activeItems(orders).find((item) => Number(item.id) === Number(id));
   if (!order) throw new HttpError(404, "Order not found");
   ensureEditable(order);
+  const actor = resolveActor({}, currentUser);
   order.deleteFlag = 1;
   order.status = "cancelled";
   order.updateTime = nowISO();
-  appendTimeline(order, "cancelled", "Order deleted", "system");
-  logOperation(db, "deleteOrder", moduleKey, order.id, order.orderNo, "system");
+  appendTimeline(order, "cancelled", "Order deleted", actor);
+  logOperation(db, "deleteOrder", moduleKey, order.id, order.orderNo, actor);
   await writeBusinessDb(db);
   await syncOrderSnapshotToDb(moduleKey, order, getOrderApprovals(approvals, order.id));
   return order;
 }
 
-export async function submitOrder(moduleKey, id, payload = {}) {
+export async function submitOrder(moduleKey, id, payload = {}, currentUser = null) {
   const db = await readBusinessDb();
-  const actor = payload.actor || "system";
+  const actor = resolveActor(payload, currentUser);
   const { orders, approvals } = getBuckets(db, moduleKey);
   const order = activeItems(orders).find((item) => Number(item.id) === Number(id));
   if (!order) throw new HttpError(404, "Order not found");
@@ -829,7 +1013,9 @@ export async function submitOrder(moduleKey, id, payload = {}) {
   if (moduleKey === "stockCheck" && !(order.lines || []).every((line) => line.actualQuantity != null && line.actualPrice != null)) {
     throw new HttpError(400, "Stock check actual quantity and price must be completed before submit");
   }
-  for (const approval of approvals.filter((item) => Number(item.orderId) === Number(order.id))) approval.active = 0;
+  for (let index = approvals.length - 1; index >= 0; index -= 1) {
+    if (Number(approvals[index].orderId) === Number(order.id)) approvals.splice(index, 1);
+  }
   buildApprovalRecords(approvals, order.id, getWorkflow(db, moduleKey));
   order.status = "approving";
   order.updateTime = nowISO();
@@ -840,19 +1026,30 @@ export async function submitOrder(moduleKey, id, payload = {}) {
   return order;
 }
 
-export async function approveOrder(moduleKey, id, payload = {}) {
+export async function approveOrder(moduleKey, id, payload = {}, currentUser = null) {
   const db = await readBusinessDb();
-  const actor = payload.actor || "manager_1";
+  const actor = resolveActor(payload, currentUser, "manager_1");
   const { orders, approvals } = getBuckets(db, moduleKey);
   const order = activeItems(orders).find((item) => Number(item.id) === Number(id));
   if (!order) throw new HttpError(404, "Order not found");
   if (order.status !== "approving") throw new HttpError(400, "Current status does not allow approval");
   const currentApproval = nextPendingApproval(approvals, order.id);
   if (!currentApproval) throw new HttpError(400, "No active approval task found");
-  if (!currentApproval.approvers.includes(actor)) throw new HttpError(403, "Actor is not assigned to current approval node");
-  currentApproval.approvalResult = "approved";
-  currentApproval.approvalTime = nowISO();
-  currentApproval.actor = actor;
+  const currentApprover = findPendingApproverStatus(currentApproval, actor);
+  if (!currentApprover) throw new HttpError(403, "Actor is not assigned to current approval node");
+  currentApprover.approvalResult = "approved";
+  currentApprover.approvalTime = nowISO();
+  currentApprover.actor = actor;
+  currentApprover.rejectReason = "";
+  syncApprovalNodeState(currentApproval);
+  if (currentApproval.approvalMode === "parallel" && currentApproval.approvalResult !== "approved") {
+    order.updateTime = nowISO();
+    appendTimeline(order, "approving", `Node ${currentApproval.approvalNode} approved by ${actor}, waiting for others`, actor);
+    logOperation(db, "approveOrder", moduleKey, order.id, order.orderNo, actor);
+    await writeBusinessDb(db);
+    await syncOrderSnapshotToDb(moduleKey, order, getOrderApprovals(approvals, order.id));
+    return order;
+  }
   currentApproval.active = 0;
   const nextApproval = activateNextApproval(approvals, order.id, currentApproval.approvalNode);
   if (nextApproval) {
@@ -874,9 +1071,9 @@ export async function approveOrder(moduleKey, id, payload = {}) {
   return order;
 }
 
-export async function rejectOrder(moduleKey, id, payload = {}) {
+export async function rejectOrder(moduleKey, id, payload = {}, currentUser = null) {
   const db = await readBusinessDb();
-  const actor = payload.actor || "manager_1";
+  const actor = resolveActor(payload, currentUser, "manager_1");
   const { orders, approvals } = getBuckets(db, moduleKey);
   const order = activeItems(orders).find((item) => Number(item.id) === Number(id));
   if (!order) throw new HttpError(404, "Order not found");
@@ -884,11 +1081,13 @@ export async function rejectOrder(moduleKey, id, payload = {}) {
   const reason = normalizeText(payload.reason, 50, "Reject reason", true);
   const currentApproval = nextPendingApproval(approvals, order.id);
   if (!currentApproval) throw new HttpError(400, "No active approval task found");
-  if (!currentApproval.approvers.includes(actor)) throw new HttpError(403, "Actor is not assigned to current approval node");
-  currentApproval.approvalResult = "rejected";
-  currentApproval.rejectReason = reason;
-  currentApproval.approvalTime = nowISO();
-  currentApproval.actor = actor;
+  const currentApprover = findPendingApproverStatus(currentApproval, actor);
+  if (!currentApprover) throw new HttpError(403, "Actor is not assigned to current approval node");
+  currentApprover.approvalResult = "rejected";
+  currentApprover.rejectReason = reason;
+  currentApprover.approvalTime = nowISO();
+  currentApprover.actor = actor;
+  syncApprovalNodeState(currentApproval);
   currentApproval.active = 0;
   order.status = "rejected";
   order.rejectReason = reason;
@@ -916,11 +1115,19 @@ export async function getOrderTimeline(moduleKey, id) {
 
 export async function exportOrders(moduleKey, query = {}) {
   const rows = await listOrders(moduleKey, query);
+  const scope = toTrimmed(query.scope) || "all";
+  const currentPageIds = parseIdList(query.orderIds);
+  const selectedId = Number(query.orderId);
+  const scopedRows = scope === "selected" && Number.isFinite(selectedId)
+    ? rows.filter((item) => Number(item.id) === selectedId)
+    : scope === "currentPage" && currentPageIds.length
+      ? rows.filter((item) => currentPageIds.includes(Number(item.id)))
+      : rows;
   return {
     moduleKey,
     format: query.format || "excel",
     fileName: `${moduleKey}_${Date.now()}.${query.format === "pdf" ? "pdf" : "xlsx"}`,
-    rows,
+    rows: scopedRows,
   };
 }
 
@@ -947,6 +1154,168 @@ export async function getPrintTemplates(moduleKey) {
     isDefault: sharedTemplates.length === 0,
   };
   return [defaultTemplate, ...sharedTemplates];
+}
+
+function formatPreviewAmount(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? `¥${amount.toFixed(2)}` : "-";
+}
+
+function printScopeLabel(scope) {
+  return {
+    selected: "当前单据",
+    currentPage: "当前页数据",
+    all: "全部数据",
+  }[scope] || scope || "-";
+}
+
+function firstText(item, keys = []) {
+  for (const key of keys) {
+    const value = toTrimmed(item?.[key]);
+    if (value) return value;
+  }
+  return "";
+}
+
+function businessPreviewSubject(moduleKey, item = {}) {
+  const candidates = {
+    purchase: ["supplierName", "purchaseDept", "department", "buyer", "operator"],
+    requisition: ["requestDept", "requester", "applicant", "department"],
+    stockIn: ["supplierName", "warehouseName", "managerName", "purchaseDept"],
+    stockOut: ["warehouseName", "receiveDept", "requestDept", "receiver"],
+    stockCheck: ["warehouseName", "checker", "managerName"],
+    returnOrder: ["supplierName", "warehouseName", "managerName"],
+    lossOrder: ["warehouseName", "operator", "managerName"],
+    overflowOrder: ["warehouseName", "operator", "managerName"],
+  };
+  return firstText(item, candidates[moduleKey] || []) || firstText(item, [
+    "supplierName",
+    "warehouseName",
+    "department",
+    "requestDept",
+    "purchaseDept",
+    "managerName",
+    "operator",
+  ]);
+}
+
+function buildSelectedPreviewRows(moduleKey, order = {}) {
+  return (order.lines || []).slice(0, 8).map((line, index) => ({
+    key: `${order.id || order.orderNo || "selected"}-${index + 1}`,
+    primary: line.materialName || line.materialCode || `第 ${index + 1} 行`,
+    secondary:
+      moduleKey === "stockCheck"
+        ? [line.specification || "", `账面 ${line.bookQuantity ?? 0}`, `实盘 ${line.actualQuantity ?? 0}`]
+            .filter(Boolean)
+            .join(" / ")
+        : [line.specification || "", `数量 ${line.quantity ?? 0}`, line.unitPrice != null ? `单价 ${line.unitPrice}` : ""]
+            .filter(Boolean)
+            .join(" / "),
+    amount:
+      moduleKey === "stockCheck"
+        ? `差异 ${line.diffQuantity ?? 0}`
+        : formatPreviewAmount(line.amount ?? Number(line.quantity || 0) * Number(line.unitPrice || 0)),
+  }));
+}
+
+function buildBatchPreviewRows(moduleKey, rows = []) {
+  return rows.slice(0, 8).map((item, index) => ({
+    key: item.id || item.orderNo || `batch-${index + 1}`,
+    primary: item.orderNo || `第 ${index + 1} 条`,
+    secondary: [
+      STATUS_LABELS[item.status] || item.status || "",
+      businessPreviewSubject(moduleKey, item),
+      getOrderDateValue(item),
+    ]
+      .filter(Boolean)
+      .join(" / "),
+    amount:
+      item.totalAmount != null
+        ? formatPreviewAmount(item.totalAmount)
+        : `${item.totalQuantity ?? item.lines?.length ?? 0} 项`,
+  }));
+}
+
+function buildSelectedPreviewTable(moduleKey, order = {}) {
+  const columns = moduleKey === "stockCheck"
+    ? ["物资", "规格", "账面数", "实盘数", "差异"]
+    : ["物资", "规格", "数量", "单价", "金额"];
+  const rows = (order.lines || []).slice(0, 8).map((line, index) => ({
+    key: `${order.id || order.orderNo || "selected-table"}-${index + 1}`,
+    cells:
+      moduleKey === "stockCheck"
+        ? [
+            line.materialName || line.materialCode || "-",
+            line.specification || "-",
+            String(line.bookQuantity ?? 0),
+            String(line.actualQuantity ?? 0),
+            String(line.diffQuantity ?? 0),
+          ]
+        : [
+            line.materialName || line.materialCode || "-",
+            line.specification || "-",
+            String(line.quantity ?? 0),
+            String(line.unitPrice ?? "-"),
+            formatPreviewAmount(line.amount ?? Number(line.quantity || 0) * Number(line.unitPrice || 0)),
+          ],
+  }));
+  return { columns, rows };
+}
+
+function buildBatchPreviewTable(moduleKey, rows = []) {
+  return {
+    columns: ["单据号", "状态", "主体信息", "业务日期", "金额/摘要"],
+    rows: rows.slice(0, 8).map((item, index) => ({
+      key: item.id || item.orderNo || `preview-${index + 1}`,
+      cells: [
+        item.orderNo || "-",
+        STATUS_LABELS[item.status] || item.status || "-",
+        businessPreviewSubject(moduleKey, item) || "-",
+        getOrderDateValue(item) || "-",
+        item.totalAmount != null
+          ? formatPreviewAmount(item.totalAmount)
+          : `${item.totalQuantity ?? item.lines?.length ?? 0} 项`,
+      ],
+    })),
+  };
+}
+
+function buildBusinessPrintPreview(moduleKey, payload, template, order, rows) {
+  const moduleLabel = MODULE_TEMPLATE_META[moduleKey]?.label || moduleKey;
+  const generatedAt = nowISO();
+  const scope = ["all", "currentPage", "selected"].includes(toTrimmed(payload.scope))
+    ? toTrimmed(payload.scope)
+    : "selected";
+  const previewRows = scope === "selected" ? buildSelectedPreviewRows(moduleKey, order) : buildBatchPreviewRows(moduleKey, rows);
+  const previewTable = scope === "selected" ? buildSelectedPreviewTable(moduleKey, order) : buildBatchPreviewTable(moduleKey, rows);
+
+  return {
+    title: `${moduleLabel}打印预览`,
+    subtitle:
+      scope === "selected"
+        ? "展示当前业务单据的打印明细摘要。"
+        : "展示当前打印范围内前几条业务数据的打印摘要。",
+    templateName: template.name,
+    generatedAt,
+    paperSize: payload.paperSize || "A4",
+    orientation: payload.orientation || "portrait",
+    margin: payload.margin || "normal",
+    primaryLabel: scope === "selected" ? "单据明细" : "单据列表",
+    amountLabel: scope === "selected" && moduleKey === "stockCheck" ? "差异" : "金额/摘要",
+    fields: [
+      { label: "业务模块", value: moduleLabel },
+      { label: "打印范围", value: printScopeLabel(scope) },
+      { label: "单据编号", value: order?.orderNo || "批量单据" },
+      { label: "记录数", value: String(rows.length) },
+    ],
+    rows: previewRows,
+    footer: "当前预览基于真实业务数据生成，可继续打印或返回调整参数。",
+    table: previewTable,
+    summary: {
+      totalRows: rows.length,
+      generatedAt,
+    },
+  };
 }
 
 export async function printOrders(moduleKey, payload = {}) {
@@ -993,7 +1362,7 @@ export async function printOrders(moduleKey, payload = {}) {
     rowCount: rows.length,
     orderId: order?.id || null,
     orderNo: order?.orderNo || "",
-    previewUrl: `/mock-preview/${moduleKey}/${Date.now()}`,
+    preview: buildBusinessPrintPreview(moduleKey, { ...payload, paperSize, orientation, margin, scope }, template, order, rows),
     printable: true,
     generatedAt: nowISO(),
   };
@@ -1039,6 +1408,10 @@ export async function handleWarningRecord(id, payload = {}) {
   return handleWarningRecordDirect(id, payload);
 }
 
+export async function deleteWarningRecord(id) {
+  return deleteWarningRecordDirect(id);
+}
+
 export async function runOneClickCheck(payload = {}) {
   return runOneClickCheckDirect(payload);
 }
@@ -1047,8 +1420,8 @@ export async function listCheckReports() {
   return listCheckReportsDirect();
 }
 
-export async function runMonthlyAction(payload = {}) {
-  return runMonthlyActionDirect(payload);
+export async function runMonthlyAction(payload = {}, currentUser = null) {
+  return runMonthlyActionDirect(payload, currentUser);
 }
 
 export async function listMonthlyRecords() {

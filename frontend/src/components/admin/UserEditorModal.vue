@@ -2,12 +2,19 @@
   <a-modal
     :open="state.visible"
     :title="state.mode === 'create' ? '新增用户' : '编辑用户'"
-    width="880px"
+    width="760px"
     destroy-on-close
     @update:open="handleOpenChange"
     @ok="$emit('submit')"
   >
     <a-form ref="innerFormRef" layout="vertical" :model="state.form" :rules="rules">
+      <a-alert
+        v-if="state.mode === 'create'"
+        type="info"
+        show-icon
+        style="margin-bottom: 16px"
+        message="新用户默认密码为 123456a，首次登录后必须修改密码。"
+      />
       <a-row :gutter="16">
         <a-col :span="12">
           <a-form-item label="用户名" name="username">
@@ -35,36 +42,21 @@
         </a-col>
         <a-col :span="12">
           <a-form-item label="所属组织" name="orgId">
-            <a-select v-model:value="state.form.orgId" placeholder="请选择所属组织" :options="organizationOptions" />
+            <a-select
+              v-model:value="state.form.orgId"
+              placeholder="请选择所属组织"
+              :options="organizationOptions"
+            />
           </a-form-item>
         </a-col>
-      </a-row>
-
-      <a-row :gutter="16">
-        <a-col :span="12">
-          <a-form-item label="角色分配">
-            <div class="selection-panel">
-              <a-checkbox-group v-model:value="state.form.roleIds">
-                <a-row>
-                  <a-col v-for="item in roleOptions" :key="item.value" :span="24">
-                    <a-checkbox :value="item.value">{{ item.label }}</a-checkbox>
-                  </a-col>
-                </a-row>
-              </a-checkbox-group>
-            </div>
-          </a-form-item>
-        </a-col>
-        <a-col :span="12">
-          <a-form-item label="直接权限">
-            <div class="selection-panel">
-              <a-checkbox-group v-model:value="state.form.directPermissionIds">
-                <a-row>
-                  <a-col v-for="item in permissionOptions" :key="item.value" :span="24">
-                    <a-checkbox :value="item.value">{{ item.label }}</a-checkbox>
-                  </a-col>
-                </a-row>
-              </a-checkbox-group>
-            </div>
+        <a-col v-if="showRoleSelector" :span="12">
+          <a-form-item label="角色分配" name="roleIds">
+            <a-select
+              v-model:value="state.form.roleIds"
+              mode="multiple"
+              placeholder="请选择角色"
+              :options="roleOptions"
+            />
           </a-form-item>
         </a-col>
       </a-row>
@@ -80,7 +72,7 @@ defineProps({
   rules: { type: Object, default: () => ({}) },
   organizationOptions: { type: Array, default: () => [] },
   roleOptions: { type: Array, default: () => [] },
-  permissionOptions: { type: Array, default: () => [] },
+  showRoleSelector: { type: Boolean, default: true },
 });
 
 const emit = defineEmits(["submit", "close"]);

@@ -36,11 +36,7 @@
         <div class="table-toolbar">
           <a-button type="primary" @click="$emit('query')">查询</a-button>
           <a-button @click="$emit('reset')">重置</a-button>
-          <a-button :disabled="selectedCount === 0" @click="$emit('batch-enable')">批量启用</a-button>
-          <a-button :disabled="selectedCount === 0" @click="$emit('batch-disable')">批量禁用</a-button>
-          <a-button :disabled="selectedCount === 0" @click="$emit('batch-reset-password')">
-            批量重置密码
-          </a-button>
+          <a-button v-if="canCreate" @click="$emit('create')">新增用户</a-button>
         </div>
       </a-form>
     </a-card>
@@ -61,6 +57,9 @@
               {{ record.status === 1 ? "启用" : "禁用" }}
             </a-tag>
           </template>
+          <template v-else-if="column.key === 'createTime' || column.key === 'updateTime'">
+            <span class="datetime-cell">{{ formatDateTime(record[column.dataIndex]) }}</span>
+          </template>
           <template v-else-if="column.key === 'forceChangePassword'">
             {{ record.forceChangePassword === 1 ? "是" : "否" }}
           </template>
@@ -69,25 +68,49 @@
           </template>
           <template v-else-if="column.key === 'actions'">
             <a-space wrap>
-              <a-button type="link" size="small" @click="$emit('edit', record)">编辑</a-button>
-              <a-button type="link" size="small" @click="$emit('toggle-status', record)">
+              <a-button v-if="canEdit" type="link" size="small" @click="$emit('edit', record)">
+                编辑
+              </a-button>
+              <a-button v-if="canToggleStatus" type="link" size="small" @click="$emit('toggle-status', record)">
                 {{ record.status === 1 ? "禁用" : "启用" }}
               </a-button>
-              <a-button type="link" size="small" @click="$emit('reset-password', record.id)">
+              <a-button v-if="canResetPassword" type="link" size="small" @click="$emit('reset-password', record.id)">
                 重置密码
               </a-button>
-              <a-button danger type="link" size="small" @click="$emit('remove', record.id)">
+              <a-button v-if="canDelete" danger type="link" size="small" @click="$emit('remove', record.id)">
                 删除
               </a-button>
             </a-space>
           </template>
         </template>
       </a-table>
+
+      <div
+        v-if="canBatchEnable || canBatchDisable || canBatchResetPassword"
+        class="table-toolbar user-batch-toolbar"
+      >
+        <span>已选 {{ selectedCount }} 条</span>
+        <a-button v-if="canBatchEnable" :disabled="selectedCount === 0" @click="$emit('batch-enable')">
+          批量启用
+        </a-button>
+        <a-button v-if="canBatchDisable" :disabled="selectedCount === 0" @click="$emit('batch-disable')">
+          批量禁用
+        </a-button>
+        <a-button
+          v-if="canBatchResetPassword"
+          :disabled="selectedCount === 0"
+          @click="$emit('batch-reset-password')"
+        >
+          批量重置密码
+        </a-button>
+      </div>
     </a-card>
   </div>
 </template>
 
 <script setup>
+import { formatDateTime } from "../../utils/date";
+
 defineProps({
   filters: { type: Object, required: true },
   organizationOptions: { type: Array, default: () => [] },
@@ -98,11 +121,20 @@ defineProps({
   pagination: { type: Object, default: () => ({}) },
   loading: { type: Boolean, default: false },
   rowSelection: { type: Object, default: () => ({}) },
+  canCreate: { type: Boolean, default: false },
+  canEdit: { type: Boolean, default: false },
+  canToggleStatus: { type: Boolean, default: false },
+  canResetPassword: { type: Boolean, default: false },
+  canDelete: { type: Boolean, default: false },
+  canBatchEnable: { type: Boolean, default: false },
+  canBatchDisable: { type: Boolean, default: false },
+  canBatchResetPassword: { type: Boolean, default: false },
 });
 
 defineEmits([
   "query",
   "reset",
+  "create",
   "batch-enable",
   "batch-disable",
   "batch-reset-password",
@@ -113,3 +145,14 @@ defineEmits([
   "remove",
 ]);
 </script>
+
+<style scoped>
+.datetime-cell {
+  white-space: nowrap;
+}
+
+.user-batch-toolbar {
+  margin-top: 16px;
+  justify-content: flex-start;
+}
+</style>

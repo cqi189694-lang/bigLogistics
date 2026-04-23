@@ -92,6 +92,10 @@ export function handleWarningRecord(id, payload) {
   return http.patch(`/business/warning-records/${id}/handle`, payload);
 }
 
+export function deleteWarningRecord(id) {
+  return http.delete(`/business/warning-records/${id}`);
+}
+
 export function runOneClickCheck(payload) {
   return http.post("/business/one-click-check", payload);
 }

@@ -1,7 +1,9 @@
 import mysql from "mysql2/promise";
+import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
+import { DataTypes } from "sequelize";
 import { env } from "../config/env.js";
 import models, { sequelize } from "../models/index.js";
 
@@ -16,6 +18,10 @@ function now() {
   return new Date();
 }
 
+function hashPassword(plain) {
+  return crypto.createHash("sha256").update(String(plain)).digest("hex");
+}
+
 async function ensureDatabaseExists() {
   const connection = await mysql.createConnection({
     host: env.database.host,
@@ -28,6 +34,73 @@ async function ensureDatabaseExists() {
     `CREATE DATABASE IF NOT EXISTS \`${env.database.name}\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
   );
   await connection.end();
+}
+
+async function ensureWorkflowSchema() {
+  const queryInterface = sequelize.getQueryInterface();
+  const tableColumns = {
+    t_app_workflow_node: {
+      approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+    },
+    t_procurement_approval: {
+      node_order: { type: DataTypes.INTEGER, allowNull: true },
+      node_name: { type: DataTypes.STRING(50), allowNull: true },
+      approval_mode: { type: DataTypes.STRING(20), allowNull: true },
+      approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+    },
+    t_department_apply_approval: {
+      node_order: { type: DataTypes.INTEGER, allowNull: true },
+      node_name: { type: DataTypes.STRING(50), allowNull: true },
+      approval_mode: { type: DataTypes.STRING(20), allowNull: true },
+      approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+    },
+    t_first_warehouse_inbound_approval: {
+      node_order: { type: DataTypes.INTEGER, allowNull: true },
+      node_name: { type: DataTypes.STRING(50), allowNull: true },
+      approval_mode: { type: DataTypes.STRING(20), allowNull: true },
+      approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+    },
+    t_first_warehouse_outbound_approval: {
+      node_order: { type: DataTypes.INTEGER, allowNull: true },
+      node_name: { type: DataTypes.STRING(50), allowNull: true },
+      approval_mode: { type: DataTypes.STRING(20), allowNull: true },
+      approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+    },
+    t_first_warehouse_check_approval: {
+      node_order: { type: DataTypes.INTEGER, allowNull: true },
+      node_name: { type: DataTypes.STRING(50), allowNull: true },
+      approval_mode: { type: DataTypes.STRING(20), allowNull: true },
+      approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+    },
+    t_first_warehouse_return_approval: {
+      node_order: { type: DataTypes.INTEGER, allowNull: true },
+      node_name: { type: DataTypes.STRING(50), allowNull: true },
+      approval_mode: { type: DataTypes.STRING(20), allowNull: true },
+      approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+    },
+    t_first_warehouse_loss_approval: {
+      node_order: { type: DataTypes.INTEGER, allowNull: true },
+      node_name: { type: DataTypes.STRING(50), allowNull: true },
+      approval_mode: { type: DataTypes.STRING(20), allowNull: true },
+      approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+    },
+    t_first_warehouse_overplus_approval: {
+      node_order: { type: DataTypes.INTEGER, allowNull: true },
+      node_name: { type: DataTypes.STRING(50), allowNull: true },
+      approval_mode: { type: DataTypes.STRING(20), allowNull: true },
+      approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+    },
+  };
+
+  for (const [tableName, columns] of Object.entries(tableColumns)) {
+    const currentColumns = await queryInterface.describeTable(tableName).catch(() => null);
+    if (!currentColumns) continue;
+
+    for (const [columnName, definition] of Object.entries(columns)) {
+      if (currentColumns[columnName]) continue;
+      await queryInterface.addColumn(tableName, columnName, definition);
+    }
+  }
 }
 
 async function loadAdminSeed() {
@@ -262,13 +335,12 @@ async function ensureRolePermissionBindings(seed) {
       continue;
     }
 
-    const bindingCount = await SysRolePerm.count({
+    const existingBindings = await SysRolePerm.findAll({
       where: { role_id: role.id },
     });
-
-    if (bindingCount > 0) {
-      continue;
-    }
+    const existingPermissionIds = new Set(
+      existingBindings.map((item) => Number(item.perm_id))
+    );
 
     const permIds = (roleSeed.permissionIds || [])
       .map((seedPermissionId) =>
@@ -276,17 +348,58 @@ async function ensureRolePermissionBindings(seed) {
       )
       .filter(Boolean);
 
-    if (!permIds.length) {
+    const missingPermissionIds = permIds.filter(
+      (permId) => !existingPermissionIds.has(Number(permId))
+    );
+
+    if (!missingPermissionIds.length) {
       continue;
     }
 
     await SysRolePerm.bulkCreate(
-      permIds.map((permId) => ({
+      missingPermissionIds.map((permId) => ({
         role_id: role.id,
         perm_id: permId,
         create_time: roleSeed.createTime || now(),
       }))
     );
+  }
+}
+
+async function ensureBootstrapAdmin() {
+  const { SysUser, SysUserRole } = models;
+  const current = await SysUser.findOne({ where: { username: "admin" } });
+  const payload = {
+    password: hashPassword("admin"),
+    real_name: "超级管理员",
+    phone: "13800000000",
+    email: "admin@biglogistics.local",
+    org_id: 1,
+    status: 1,
+    update_time: now(),
+    delete_flag: 0,
+  };
+
+  let user = current;
+  if (user) {
+    await user.update(payload);
+  } else {
+    user = await SysUser.create({
+      username: "admin",
+      create_time: now(),
+      ...payload,
+    });
+  }
+
+  const binding = await SysUserRole.findOne({
+    where: { user_id: user.id, role_id: 1 },
+  });
+  if (!binding) {
+    await SysUserRole.create({
+      user_id: user.id,
+      role_id: 1,
+      create_time: now(),
+    });
   }
 }
 
@@ -299,6 +412,8 @@ export async function initDatabase() {
       await sequelize.sync({ force: env.database.forceSync });
     }
 
+    await ensureWorkflowSchema();
+
     const seed = await loadAdminSeed();
 
     await seedAdminData(seed);
@@ -306,6 +421,7 @@ export async function initDatabase() {
     if (env.database.seedAdmin) {
       await ensurePermissionCatalog(seed);
       await ensureRolePermissionBindings(seed);
+      await ensureBootstrapAdmin();
     }
 
     databaseReady = true;

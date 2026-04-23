@@ -24,6 +24,15 @@ import {
 } from "../services/adminService.js";
 import { success } from "../utils/response.js";
 
+function buildActionPayload(req) {
+  return {
+    ...req.body,
+    actorPermissionCodes: req.currentUser?.permissionCodes || [],
+    ipAddress: req.ip,
+    operator: req.currentUser?.username || "system",
+  };
+}
+
 export async function getOverviewController(req, res, next) {
   try {
     res.json(success(await getAdminOverview()));
@@ -50,7 +59,7 @@ export async function getUserController(req, res, next) {
 
 export async function createUserController(req, res, next) {
   try {
-    res.status(201).json(success(await createUserService(req.body), "User created"));
+    res.status(201).json(success(await createUserService(buildActionPayload(req)), "User created"));
   } catch (error) {
     next(error);
   }
@@ -58,7 +67,7 @@ export async function createUserController(req, res, next) {
 
 export async function updateUserController(req, res, next) {
   try {
-    res.json(success(await updateUserService(req.params.id, req.body), "User updated"));
+    res.json(success(await updateUserService(req.params.id, buildActionPayload(req)), "User updated"));
   } catch (error) {
     next(error);
   }
@@ -67,7 +76,9 @@ export async function updateUserController(req, res, next) {
 export async function setUserStatusController(req, res, next) {
   try {
     const ids = Array.isArray(req.body.ids) ? req.body.ids : [req.params.id];
-    res.json(success(await setUserStatusService(ids, req.body.status, req.body), "Status updated"));
+    res.json(
+      success(await setUserStatusService(ids, req.body.status, buildActionPayload(req)), "Status updated")
+    );
   } catch (error) {
     next(error);
   }
@@ -76,7 +87,7 @@ export async function setUserStatusController(req, res, next) {
 export async function resetPasswordController(req, res, next) {
   try {
     const ids = Array.isArray(req.body.ids) ? req.body.ids : [req.params.id];
-    res.json(success(await resetPasswordService(ids, req.body), "Password reset"));
+    res.json(success(await resetPasswordService(ids, buildActionPayload(req)), "Password reset"));
   } catch (error) {
     next(error);
   }
@@ -84,7 +95,7 @@ export async function resetPasswordController(req, res, next) {
 
 export async function deleteUserController(req, res, next) {
   try {
-    res.json(success(await deleteUserService(req.params.id, req.body), "User deleted"));
+    res.json(success(await deleteUserService(req.params.id, buildActionPayload(req)), "User deleted"));
   } catch (error) {
     next(error);
   }
@@ -108,7 +119,9 @@ export async function getOrganizationTreeController(req, res, next) {
 
 export async function createOrganizationController(req, res, next) {
   try {
-    res.status(201).json(success(await createOrganizationService(req.body), "Organization created"));
+    res
+      .status(201)
+      .json(success(await createOrganizationService(buildActionPayload(req)), "Organization created"));
   } catch (error) {
     next(error);
   }
@@ -116,7 +129,9 @@ export async function createOrganizationController(req, res, next) {
 
 export async function updateOrganizationController(req, res, next) {
   try {
-    res.json(success(await updateOrganizationService(req.params.id, req.body), "Organization updated"));
+    res.json(
+      success(await updateOrganizationService(req.params.id, buildActionPayload(req)), "Organization updated")
+    );
   } catch (error) {
     next(error);
   }
@@ -124,7 +139,9 @@ export async function updateOrganizationController(req, res, next) {
 
 export async function deleteOrganizationController(req, res, next) {
   try {
-    res.json(success(await deleteOrganizationService(req.params.id, req.body), "Organization deleted"));
+    res.json(
+      success(await deleteOrganizationService(req.params.id, buildActionPayload(req)), "Organization deleted")
+    );
   } catch (error) {
     next(error);
   }
@@ -140,7 +157,7 @@ export async function listRolesController(req, res, next) {
 
 export async function createRoleController(req, res, next) {
   try {
-    res.status(201).json(success(await createRoleService(req.body), "Role created"));
+    res.status(201).json(success(await createRoleService(buildActionPayload(req)), "Role created"));
   } catch (error) {
     next(error);
   }
@@ -148,7 +165,7 @@ export async function createRoleController(req, res, next) {
 
 export async function updateRoleController(req, res, next) {
   try {
-    res.json(success(await updateRoleService(req.params.id, req.body), "Role updated"));
+    res.json(success(await updateRoleService(req.params.id, buildActionPayload(req)), "Role updated"));
   } catch (error) {
     next(error);
   }
@@ -156,7 +173,7 @@ export async function updateRoleController(req, res, next) {
 
 export async function deleteRoleController(req, res, next) {
   try {
-    res.json(success(await deleteRoleService(req.params.id, req.body), "Role deleted"));
+    res.json(success(await deleteRoleService(req.params.id, buildActionPayload(req)), "Role deleted"));
   } catch (error) {
     next(error);
   }
@@ -172,7 +189,7 @@ export async function listPermissionsController(req, res, next) {
 
 export async function createPermissionController(req, res, next) {
   try {
-    res.status(201).json(success(await createPermissionService(req.body), "Permission created"));
+    res.status(201).json(success(await createPermissionService(buildActionPayload(req)), "Permission created"));
   } catch (error) {
     next(error);
   }
@@ -180,7 +197,9 @@ export async function createPermissionController(req, res, next) {
 
 export async function updatePermissionController(req, res, next) {
   try {
-    res.json(success(await updatePermissionService(req.params.id, req.body), "Permission updated"));
+    res.json(
+      success(await updatePermissionService(req.params.id, buildActionPayload(req)), "Permission updated")
+    );
   } catch (error) {
     next(error);
   }
@@ -188,7 +207,9 @@ export async function updatePermissionController(req, res, next) {
 
 export async function deletePermissionController(req, res, next) {
   try {
-    res.json(success(await deletePermissionService(req.params.id, req.body), "Permission deleted"));
+    res.json(
+      success(await deletePermissionService(req.params.id, buildActionPayload(req)), "Permission deleted")
+    );
   } catch (error) {
     next(error);
   }
@@ -201,4 +222,3 @@ export async function listLogsController(req, res, next) {
     next(error);
   }
 }
-

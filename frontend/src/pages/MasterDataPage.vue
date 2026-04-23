@@ -1,26 +1,21 @@
-﻿<template>
+<template>
   <div class="page-shell master-data-page">
-    <a-card :bordered="false" class="page-card">
-      <div class="page-toolbar">
-        <div>
-          <h2 class="page-title">{{ currentPageConfig.title }}</h2>
-          <p class="page-description">{{ currentPageConfig.description }}</p>
-        </div>
-        <a-space wrap>
-          <a-tag v-for="tag in activeConfig.prdPatterns || []" :key="tag" color="blue">{{ tag }}</a-tag>
-        </a-space>
-      </div>
-    </a-card>
 
     <a-alert v-if="error" type="error" show-icon closable :message="error" @close="error = ''" />
 
-    <a-card v-if="currentPageConfig.kind === 'tabs'" :bordered="false" class="page-card">
-      <a-tabs v-model:activeKey="activeTabKey">
-        <a-tab-pane v-for="tab in currentPageConfig.tabs" :key="tab.key" :tab="tab.tabLabel" />
-      </a-tabs>
-    </a-card>
-
     <a-card :bordered="false" class="page-card query-card">
+      <div class="page-toolbar" style="margin-bottom: 12px">
+        <div>
+          <h2 class="page-title">{{ currentPageConfig.title }}</h2>
+        </div>
+        <a-space wrap>
+          <a-segmented
+            v-if="currentPageConfig.kind === 'tabs'"
+            v-model:value="activeTabKey"
+            :options="visibleTabs.map((tab) => ({ label: tab.tabLabel, value: tab.key }))"
+          />
+        </a-space>
+      </div>
       <a-form layout="vertical">
         <a-row :gutter="16">
           <a-col v-for="field in activeConfig.queryFields" :key="field.key" :xs="24" :md="12" :xl="6">
@@ -40,133 +35,101 @@
           </a-col>
         </a-row>
         <div class="table-toolbar">
-          <a-button type="primary" @click="pagination.current = 1">查询</a-button>
+          <a-button type="primary" @click="applyFilters">查询</a-button>
           <a-button @click="resetFilters">重置</a-button>
         </div>
       </a-form>
     </a-card>
 
-    <div class="metric-cards">
-      <a-card :bordered="false" class="metric-card">
-        <div class="metric-label">记录总数</div>
-        <div class="metric-value">{{ pagination.total }}</div>
-        <div class="page-description">默认分页展示，可按当前筛选即时刷新。</div>
-      </a-card>
-      <a-card :bordered="false" class="metric-card">
-        <div class="metric-label">启用数量</div>
-        <div class="metric-value">{{ enabledCount }}</div>
-        <div class="page-description">批量启停用会同步更新当前模块统计。</div>
-      </a-card>
-      <a-card :bordered="false" class="metric-card">
-        <div class="metric-label">当前能力</div>
-        <div class="metric-value">{{ actionSummary }}</div>
-        <div class="page-description">能力清单取自当前模块的实际配置。</div>
-      </a-card>
-    </div>
-
     <a-card :bordered="false" class="page-card">
-      <div class="page-toolbar">
+      <div class="page-toolbar" style="margin-bottom: 12px">
         <div>
-          <h3 class="page-title" style="font-size: 18px">模块操作</h3>
+          <h3 class="page-title" style="font-size: 18px">数据列表</h3>
           <p class="page-description">{{ activeConfig.actionDescription }}</p>
         </div>
         <a-space wrap>
           <a-button @click="reloadCurrent">刷新</a-button>
-          <a-button type="primary" @click="openCreate">{{ activeConfig.createLabel }}</a-button>
-          <a-button v-if="activeConfig.allowClone" :disabled="selectedRows.length !== 1" @click="cloneRecord(selectedRows[0])">克隆选中</a-button>
-          <a-button v-if="activeConfig.allowImport" @click="openImportDrawer">模板导入</a-button>
-          <a-button v-if="activeConfig.allowTemplateDesigner" @click="openTemplateDrawer">模板设计</a-button>
-          <a-button v-if="activeConfig.allowBatchToggle" :disabled="!selectedRows.length" @click="batchSetStatus(1)">批量启用</a-button>
-          <a-button v-if="activeConfig.allowBatchToggle" :disabled="!selectedRows.length" @click="batchSetStatus(0)">批量禁用</a-button>
-          <a-button v-if="activeConfig.allowExport" @click="runExport">导出</a-button>
-          <a-button v-if="activeConfig.allowPrint" @click="runPrint">打印</a-button>
+          <a-button v-if="canManageCurrentModule" type="primary" @click="openCreate">{{ activeConfig.createLabel }}</a-button>
+          <a-button v-if="canManageCurrentModule && activeConfig.allowClone" :disabled="selectedRows.length !== 1" @click="cloneRecord(selectedRows[0])">克隆选中</a-button>
+          <a-button v-if="canManageCurrentModule && activeConfig.allowImport" @click="openImportDrawer">模板导入</a-button>
+          <a-button v-if="canManageCurrentModule && activeConfig.allowTemplateDesigner" @click="openTemplateDrawer">模板设计</a-button>
+          <a-button v-if="canViewCurrentModule && activeConfig.allowExport" @click="runExport">导出</a-button>
+          <a-button v-if="canViewCurrentModule && activeConfig.allowPrint" @click="runPrint">打印</a-button>
+          <a-button v-if="canManageCurrentModule && activeConfig.specialPanel === 'batch-periods'" @click="generatePeriods">生成期间</a-button>
+          <a-button v-if="canManageCurrentModule && activeConfig.specialPanel === 'rule-preview'" @click="previewRule">预览编号</a-button>
         </a-space>
       </div>
 
-      <div v-if="activeConfig.specialPanel === 'batch-periods'" class="master-data-special-card">
-        <strong>会计期间批量生成</strong>
-        <a-space wrap>
-          <a-input-number v-model:value="specialForms.periodYear" :min="2020" :max="2099" />
-          <a-button type="primary" @click="generatePeriods">生成期间</a-button>
-        </a-space>
+      <div
+        v-if="activeConfig.specialPanel === 'batch-periods'"
+        class="master-special-inline"
+      >
+        <span class="page-description">生成年度</span>
+        <a-input-number v-model:value="specialForms.periodYear" :min="2000" :max="2099" />
+      </div>
+      <div
+        v-if="activeConfig.specialPanel === 'rule-preview'"
+        class="master-special-inline"
+      >
+        <a-input v-model:value="specialForms.rulePrefix" placeholder="请输入编号前缀" style="width: 180px" />
+        <a-input-number v-model:value="specialForms.ruleSerial" :min="1" :max="999999" />
       </div>
 
-      <div v-if="activeConfig.specialPanel === 'rule-preview'" class="master-data-special-card">
-        <strong>单据号规则预览</strong>
-        <a-space wrap>
-          <a-input v-model:value="specialForms.rulePrefix" placeholder="前缀" style="width: 160px" />
-          <a-input-number v-model:value="specialForms.ruleSerial" :min="1" />
-          <a-button type="primary" @click="previewRule">预览编号</a-button>
-        </a-space>
-      </div>
-    </a-card>
-
-    <a-card v-if="activeConfig.kind === 'tree'" :bordered="false" class="page-card">
-      <div class="page-toolbar">
-        <div>
-          <h3 class="page-title" style="font-size: 18px">左树右表</h3>
-          <p class="page-description">按 PRD 的分类管理方式展示层级树与节点详情联动。</p>
-        </div>
-        <a-space wrap>
-          <a-button @click="selectedCategoryId = null">查看全部</a-button>
-          <a-button type="primary" @click="openCreate">新增分类</a-button>
-        </a-space>
-      </div>
-      <div class="category-layout">
-        <div class="category-layout__tree">
-          <div class="category-layout__tree-header">
-            <strong>分类层级</strong>
-            <span>{{ categoryTreeData.length }} 个根节点</span>
-          </div>
-          <a-tree v-if="categoryTreeData.length" block-node :selected-keys="selectedCategoryKeys" :tree-data="categoryTreeData" @select="handleCategoryTreeSelect" />
-          <a-empty v-else description="暂无分类数据" />
-        </div>
-        <div class="category-layout__detail">
-          <div class="category-detail-card">
+      <div :class="activeConfig.kind === 'tree' ? 'master-tree-layout' : 'master-table-layout'">
+        <div v-if="activeConfig.kind === 'tree'" class="master-tree-sidebar">
+          <div class="master-tree-sidebar__header">
             <div>
-              <div class="metric-label">当前节点</div>
-              <div class="category-detail-card__title">{{ selectedCategoryRecord?.name || '全部分类' }}</div>
+              <strong>分类树</strong>
+              <p class="page-description">点击树节点查看当前分类及其下属子分类。</p>
             </div>
-            <div class="category-detail-card__meta">
-              <span>编码：{{ selectedCategoryRecord?.code || '全部' }}</span>
-              <span>层级：{{ selectedCategoryRecord?.categoryLevel || '-' }}</span>
-              <span>直属子类：{{ selectedCategoryChildren.length }}</span>
-            </div>
+            <a-space size="small">
+              <a-button type="link" size="small" @click="clearCategorySelection">查看全部</a-button>
+              <a-button v-if="canManageCurrentModule" type="link" size="small" @click="openRootCreate">新增根分类</a-button>
+            </a-space>
+          </div>
+          <a-empty v-if="!categoryTreeData.length" description="暂无分类数据" />
+          <a-tree
+            v-else
+            block-node
+            default-expand-all
+            :tree-data="categoryTreeData"
+            :selected-keys="selectedCategoryKeys"
+            @select="handleCategorySelect"
+          />
+        </div>
+
+        <div class="master-tree-content">
+          <a-table row-key="id" :columns="tableColumns" :data-source="pagedRows" :loading="loading" :pagination="tablePagination" :row-selection="rowSelection" :custom-row="bindTableRow" @change="handleTableChange">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
+              <template v-else-if="column.key === 'bizStatus'"><a-tag :color="bizStatusColor(record.bizStatus)">{{ bizStatusLabel(record.bizStatus) }}</a-tag></template>
+              <template v-else-if="column.key === 'referencePrice'">{{ formatMoney(record.referencePrice) }}</template>
+              <template v-else-if="column.key === 'categoryLevel'">第 {{ record.categoryLevel || '-' }} 级</template>
+              <template v-else-if="isDateColumn(column.key)">
+                <span class="master-datetime-cell">{{ formatFieldValue(column.dataIndex || column.key, record[column.dataIndex || column.key]) }}</span>
+              </template>
+              <template v-else-if="column.key === 'actions'">
+                <a-space wrap>
+                  <a-button v-if="canEditRecord(record)" type="link" size="small" @click.stop="openEdit(record)">编辑</a-button>
+                  <a-button v-if="canManageCurrentModule && activeConfig.allowClone" type="link" size="small" @click.stop="cloneRecord(record)">克隆</a-button>
+                  <a-button v-if="canToggleRecordStatus(record, 1)" type="link" size="small" :disabled="record.status === 1" @click.stop="setStatus(record, 1)">启用</a-button>
+                  <a-button v-if="canToggleRecordStatus(record, 0)" type="link" size="small" :disabled="record.status === 0" @click.stop="setStatus(record, 0)">禁用</a-button>
+                  <a-button v-if="canDeleteRecord(record)" danger type="link" size="small" @click.stop="removeRecord(record)">删除</a-button>
+                </a-space>
+              </template>
+            </template>
+          </a-table>
+
+          <div v-if="canManageCurrentModule && activeConfig.allowBatchToggle" class="table-toolbar master-data-batch-toolbar">
+            <span class="page-description">已选 {{ selectedRows.length }} 条</span>
+            <a-button :disabled="!selectedRows.length" @click="batchSetStatus(1)">批量启用</a-button>
+            <a-button :disabled="!selectedRows.length" @click="batchSetStatus(0)">批量禁用</a-button>
           </div>
         </div>
       </div>
     </a-card>
 
-    <a-card :bordered="false" class="page-card">
-      <div v-if="selectedRows.length" class="master-data-selection-bar">
-        <span>已选 {{ selectedRows.length }} 条记录</span>
-        <a-space wrap>
-          <a-button v-if="activeConfig.allowBatchToggle" size="small" @click="batchSetStatus(1)">批量启用</a-button>
-          <a-button v-if="activeConfig.allowBatchToggle" size="small" @click="batchSetStatus(0)">批量禁用</a-button>
-          <a-button size="small" @click="selectedRowKeys = []">清空选择</a-button>
-        </a-space>
-      </div>
-
-      <a-table row-key="id" :columns="tableColumns" :data-source="pagedRows" :loading="loading" :pagination="tablePagination" :row-selection="rowSelection" :custom-row="bindTableRow" @change="handleTableChange">
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
-          <template v-else-if="column.key === 'bizStatus'"><a-tag :color="bizStatusColor(record.bizStatus)">{{ bizStatusLabel(record.bizStatus) }}</a-tag></template>
-          <template v-else-if="column.key === 'referencePrice'">{{ formatMoney(record.referencePrice) }}</template>
-          <template v-else-if="column.key === 'categoryLevel'">第 {{ record.categoryLevel || '-' }} 级</template>
-          <template v-else-if="column.key === 'actions'">
-            <a-space wrap>
-              <a-button type="link" size="small" @click.stop="openEdit(record)">编辑</a-button>
-              <a-button v-if="activeConfig.allowClone" type="link" size="small" @click.stop="cloneRecord(record)">克隆</a-button>
-              <a-button v-if="activeConfig.allowRowStatus" type="link" size="small" :disabled="record.status === 1" @click.stop="setStatus(record, 1)">启用</a-button>
-              <a-button v-if="activeConfig.allowRowStatus" type="link" size="small" :disabled="record.status === 0" @click.stop="setStatus(record, 0)">禁用</a-button>
-              <a-button v-if="activeConfig.allowDelete" danger type="link" size="small" @click.stop="removeRecord(record)">删除</a-button>
-            </a-space>
-          </template>
-        </template>
-      </a-table>
-    </a-card>
-
-    <a-modal v-model:open="editor.visible" :title="editor.mode === 'create' ? activeConfig.createLabel : activeConfig.editLabel" destroy-on-close width="720px" @ok="submitEditor">
+    <a-modal v-model:open="editor.visible" :title="editor.mode === 'create' ? activeConfig.createLabel : activeConfig.editLabel" destroy-on-close width="720px">
       <a-form ref="editorFormRef" layout="vertical" :model="editor.form" :rules="editorRules">
         <a-row :gutter="16">
           <a-col v-for="field in activeConfig.formFields" :key="field.key" :xs="24" :md="field.span === 24 ? 24 : 12">
@@ -174,11 +137,17 @@
               <a-input v-if="field.type === 'input'" v-model:value="editor.form[field.key]" />
               <a-textarea v-else-if="field.type === 'textarea'" v-model:value="editor.form[field.key]" :rows="4" />
               <a-input-number v-else-if="field.type === 'number'" v-model:value="editor.form[field.key]" :min="field.min" :max="field.max" style="width: 100%" />
-              <a-select v-else v-model:value="editor.form[field.key]" allow-clear show-search :disabled="field.key === 'parentId' && Number(editor.form.categoryLevel || 1) === 1" :options="resolveOptions(field)" :filter-option="filterSelectOption" />
+              <a-select v-else v-model:value="editor.form[field.key]" allow-clear show-search :disabled="isFieldDisabled(field)" :options="resolveOptions(field)" :filter-option="filterSelectOption" />
             </a-form-item>
           </a-col>
         </a-row>
       </a-form>
+      <template #footer>
+        <a-space>
+          <a-button @click="editor.visible = false">Cancel</a-button>
+          <a-button type="primary" @click="submitEditor">OK</a-button>
+        </a-space>
+      </template>
     </a-modal>
 
     <a-drawer v-model:open="importDrawer.visible" title="主数据模板导入" width="840" destroy-on-close>
@@ -228,7 +197,6 @@
           <a-table row-key="__rowKey" size="small" :pagination="false" :columns="importPreviewColumns" :data-source="importValidation.previewRows" :scroll="{ x: 720 }" />
         </div>
       </div>
-
       <div class="dashboard-note-card" style="margin-top: 16px">
         <strong>高级模式</strong>
         <p>如需人工微调，也可以直接编辑下面的 JSON，系统仍会按同一套规则继续校验。</p>
@@ -293,16 +261,15 @@
                   <div class="master-template-block__meta">
                     <strong>{{ block.label }}</strong>
                     <span>{{ block.key }}</span>
+                    <span>{{ block.bold ? '加粗' : '常规' }}</span>
                   </div>
                   <div class="master-template-block__config">
                     <span>{{ templateAlignLabel(block.align) }}</span>
                     <span>{{ block.fontSize }}px</span>
-                    <span>{{ block.width }}</span>
-                    <span>{{ block.bold ? '加粗' : '常规' }}</span>
                   </div>
                 </div>
                 <div class="master-template-drop-slot" :class="{ 'is-active': templateDrawer.dropIndex === index + 1 }" @dragover.prevent="setTemplateDropIndex(index + 1)" @dragleave="clearTemplateDropIndex(index + 1)" @drop.prevent="handleTemplateDrop(index + 1)">
-                  <span>拖到这里插入</span>
+                  <span>拖到这里继续插入</span>
                 </div>
               </template>
               <a-empty v-if="!templateDrawer.blocks.length" description="当前模板还没有字段，先从左侧拖入需要展示的字段。" />
@@ -312,14 +279,14 @@
 
         <div class="master-template-layout__props">
           <div class="master-template-panel">
-            <strong>模板属性</strong>
+            <strong>模板配置</strong>
             <a-form layout="vertical" style="margin-top: 12px">
               <a-form-item label="页面标题"><a-input v-model:value="templateDrawer.pageTitle" /></a-form-item>
               <a-form-item label="页脚备注"><a-textarea v-model:value="templateDrawer.footerNote" :rows="4" /></a-form-item>
             </a-form>
           </div>
           <div v-if="selectedTemplateBlock" class="master-template-panel">
-            <strong>字段属性</strong>
+            <strong>字段配置</strong>
             <a-form layout="vertical" style="margin-top: 12px">
               <a-form-item label="显示名称"><a-input v-model:value="selectedTemplateBlock.label" /></a-form-item>
               <a-form-item label="对齐方式"><a-select v-model:value="selectedTemplateBlock.align" :options="templateAlignOptions" /></a-form-item>
@@ -329,7 +296,6 @@
             </a-form>
           </div>
           <div class="master-template-panel">
-            <strong>预览参考</strong>
             <div class="master-detail-list" style="margin-top: 12px">
               <div v-for="preview in templatePreviewEntries" :key="preview.label" class="master-detail-item">
                 <span>{{ preview.label }}</span>
@@ -339,7 +305,13 @@
           </div>
         </div>
       </div>
-      <template #footer><a-space><a-button @click="templateDrawer.visible = false">关闭</a-button><a-button :disabled="!templateDrawer.templateId" @click="setTemplateDefault">设为默认</a-button><a-button type="primary" @click="saveTemplate">保存模板</a-button></a-space></template>
+      <template #footer>
+        <a-space>
+          <a-button @click="templateDrawer.visible = false">关闭</a-button>
+          <a-button :disabled="!templateDrawer.templateId" @click="setTemplateDefault">设为默认</a-button>
+          <a-button type="primary" @click="saveTemplate">保存模板</a-button>
+        </a-space>
+      </template>
     </a-drawer>
 
     <a-drawer v-model:open="detailDrawer.visible" :title="detailDrawer.record?.name || detailDrawer.record?.code || '详情'" width="520" destroy-on-close>
@@ -357,20 +329,25 @@
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { message, Modal } from "ant-design-vue";
+import { pageErrorMessage } from "../api/http";
 import * as XLSX from "xlsx";
-import { createModuleRecord, createTemplate, deleteModuleRecord, exportModule, fetchModuleRecords, fetchTemplates, moduleAction, printModule, runSpecial, setDefaultTemplate, updateModuleRecord, updateTemplate } from "../api/prd";
+import { createModuleRecord, createTemplate, deleteModuleRecord, exportModule, fetchAllModuleRecords, fetchTemplates, moduleAction, printModule, runSpecial, setDefaultTemplate, updateModuleRecord, updateTemplate } from "../api/prd";
 import { masterDataPageConfigs } from "../config/masterDataPageConfig";
+import { useAuth } from "../composables/useAuth";
 import { bizStatusColor, bizStatusLabel, buildCategoryTree, buildDefaultForm, buildPayload, collectCategoryDescendants, enrichRecord, filterSelectOption, formatMoney, matchesFixedFilters, sortRows } from "../utils/masterDataPage";
+import { formatDateByKey } from "../utils/date";
 
 const route = useRoute();
+const { hasPermission } = useAuth();
 const editorFormRef = ref();
 const loading = ref(false);
 const error = ref("");
 const rawRecords = ref([]);
 const selectedRowKeys = ref([]);
-const selectedCategoryId = ref(null);
+const selectedCategoryKeys = ref([]);
 const activeTabKey = ref("inventory-opening");
 const filters = reactive({});
+const appliedFilters = reactive({});
 const pagination = reactive({ current: 1, pageSize: 20, total: 0, showSizeChanger: true });
 const sortState = reactive({ field: "updateTime", order: "descend" });
 const supportState = reactive({ enterprises: [], categories: [], materials: [], warehouses: [], users: [] });
@@ -383,29 +360,67 @@ const templateAlignOptions = [{ label: "左对齐", value: "left" }, { label: "�
 const templateBoldOptions = [{ label: "常规", value: false }, { label: "加粗", value: true }];
 
 const currentPageConfig = computed(() => masterDataPageConfigs[route.path] || masterDataPageConfigs["/master-data/suppliers"]);
-const activeConfig = computed(() => currentPageConfig.value.kind === "tabs" ? currentPageConfig.value.tabs.find((item) => item.key === activeTabKey.value) || currentPageConfig.value.tabs[0] : currentPageConfig.value);
+const visibleTabs = computed(() =>
+  currentPageConfig.value.kind === "tabs"
+    ? currentPageConfig.value.tabs.filter((item) => canReadConfig(item))
+    : []
+);
+const activeConfig = computed(() =>
+  currentPageConfig.value.kind === "tabs"
+    ? visibleTabs.value.find((item) => item.key === activeTabKey.value) || visibleTabs.value[0] || currentPageConfig.value.tabs[0]
+    : currentPageConfig.value
+);
 const currentModuleKey = computed(() => activeConfig.value.moduleKey);
+const currentModulePermissions = computed(() => activeConfig.value.permissions || {});
+const canViewCurrentModule = computed(() => canReadConfig(activeConfig.value));
+const canManageCurrentModule = computed(() => {
+  const permissionCode = currentModulePermissions.value.manage;
+  return !permissionCode || hasPermission(permissionCode);
+});
 
 function resolveOptions(field) {
   return field.options || optionsMap.value[field.optionsKey] || [];
 }
 
+function canReadConfig(config) {
+  const viewPermission = config?.permissions?.view;
+  const managePermission = config?.permissions?.manage;
+  if (!viewPermission && !managePermission) return true;
+  return (viewPermission && hasPermission(viewPermission)) || (managePermission && hasPermission(managePermission));
+}
+
 const optionsMap = computed(() => ({ categoryOptions: supportState.categories.map((item) => ({ label: `${item.name} (${item.code})`, value: item.id })), categoryParentOptions: supportState.categories.filter((item) => item.categoryLevel === Math.max(Number(editor.form.categoryLevel || 1) - 1, 1) && item.id !== editor.record?.id).map((item) => ({ label: `${item.name} (${item.code})`, value: item.id })), supplierOptions: supportState.enterprises.filter((item) => item.enterpriseType === "supplier").map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })), manufacturerOptions: supportState.enterprises.filter((item) => item.enterpriseType === "manufacturer").map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })), materialOptions: supportState.materials.map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })), warehouseOptions: supportState.warehouses.map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })), userOptions: supportState.users.map((item) => ({ label: `${item.realName || item.name || item.username} (${item.username || item.id})`, value: item.id })) }));
 const displayRows = computed(() => rawRecords.value.map((item) => enrichRecord(currentModuleKey.value, item, supportState)));
-const queryFilteredRows = computed(() => displayRows.value.filter((row) => matchesFixedFilters(row, activeConfig.value.fixedFilters) && activeConfig.value.queryFields.every((field) => { const value = filters[field.key]; if (value === undefined || value === null || value === "") return true; if (field.type === "select" || field.type === "number") return String(row[field.key] ?? "") === String(value); return String(row[field.key] ?? "").toLowerCase().includes(String(value).trim().toLowerCase()); })));
-const filteredRows = computed(() => activeConfig.value.kind !== "tree" || selectedCategoryId.value == null ? queryFilteredRows.value : queryFilteredRows.value.filter((item) => collectCategoryDescendants(displayRows.value, Number(selectedCategoryId.value)).has(Number(item.id))));
-const sortedRows = computed(() => sortRows(filteredRows.value, sortState));
-const pagedRows = computed(() => sortedRows.value.slice((pagination.current - 1) * pagination.pageSize, pagination.current * pagination.pageSize));
-const enabledCount = computed(() => displayRows.value.filter((item) => item.status === 1).length);
-const actionSummary = computed(() => [activeConfig.value.allowImport && "导入", activeConfig.value.allowClone && "克隆", activeConfig.value.allowTemplateDesigner && "模板", activeConfig.value.allowBatchToggle && "批量", activeConfig.value.specialPanel === "batch-periods" && "生成", activeConfig.value.specialPanel === "rule-preview" && "预览"].filter(Boolean).join(" / ") || "基础维护");
-const tableColumns = computed(() => [...activeConfig.value.columns, { title: "操作", key: "actions", width: 220 }]);
-const tablePagination = computed(() => ({ current: pagination.current, pageSize: pagination.pageSize, total: pagination.total, showSizeChanger: true, showTotal: (total) => `共 ${total} 条` }));
-const rowSelection = computed(() => activeConfig.value.allowBatchToggle || activeConfig.value.allowClone ? { selectedRowKeys: selectedRowKeys.value, onChange: (keys) => { selectedRowKeys.value = keys; } } : undefined);
-const selectedRows = computed(() => displayRows.value.filter((item) => selectedRowKeys.value.includes(item.id)));
-const selectedCategoryKeys = computed(() => selectedCategoryId.value == null ? [] : [selectedCategoryId.value]);
+const queryFilteredRows = computed(() => displayRows.value.filter((row) => matchesFixedFilters(row, activeConfig.value.fixedFilters) && activeConfig.value.queryFields.every((field) => { const value = appliedFilters[field.key]; if (value === undefined || value === null || value === "") return true; if (field.type === "select" || field.type === "number") return String(row[field.key] ?? "") === String(value); return String(row[field.key] ?? "").toLowerCase().includes(String(value).trim().toLowerCase()); })));
+const selectedCategoryId = computed(() => Number(selectedCategoryKeys.value[0]) || null);
+const selectedCategoryRecord = computed(() => displayRows.value.find((item) => Number(item.id) === selectedCategoryId.value) || null);
 const categoryTreeData = computed(() => buildCategoryTree(displayRows.value));
-const selectedCategoryRecord = computed(() => displayRows.value.find((item) => Number(item.id) === Number(selectedCategoryId.value)) || null);
-const selectedCategoryChildren = computed(() => displayRows.value.filter((item) => Number(item.parentId) === Number(selectedCategoryId.value)));
+const filteredRows = computed(() => {
+  if (activeConfig.value.kind !== "tree" || !selectedCategoryId.value) {
+    return queryFilteredRows.value;
+  }
+  const descendantIds = collectCategoryDescendants(displayRows.value, selectedCategoryId.value);
+  return queryFilteredRows.value.filter((item) => descendantIds.has(Number(item.id)));
+});
+const sortedRows = computed(() => sortRows(filteredRows.value, sortState));
+const pagedRows = computed(() => {
+  const start = Math.max((pagination.current - 1) * pagination.pageSize, 0);
+  return sortedRows.value.slice(start, start + pagination.pageSize);
+});
+const hasActionColumn = computed(
+  () =>
+    canManageCurrentModule.value &&
+    (activeConfig.value.allowEdit !== false ||
+      activeConfig.value.allowClone ||
+      activeConfig.value.allowRowStatus ||
+      activeConfig.value.allowDelete)
+);
+const tableColumns = computed(() =>
+  hasActionColumn.value ? [...activeConfig.value.columns, { title: "操作", key: "actions", width: 220 }] : activeConfig.value.columns
+);
+const tablePagination = computed(() => ({ current: pagination.current, pageSize: pagination.pageSize, total: pagination.total, showSizeChanger: true, showTotal: (total) => `共 ${total} 条` }));
+const rowSelection = computed(() => canManageCurrentModule.value && (activeConfig.value.allowBatchToggle || activeConfig.value.allowClone) ? { selectedRowKeys: selectedRowKeys.value, onChange: (keys) => { selectedRowKeys.value = keys; } } : undefined);
+const selectedRows = computed(() => displayRows.value.filter((item) => selectedRowKeys.value.includes(item.id)));
 const importTemplateFields = computed(() => {
   const fieldMap = new Map();
   for (const field of activeConfig.value.formFields || []) {
@@ -424,7 +439,7 @@ const importTemplateFields = computed(() => {
 const importRequiredLabel = computed(() => importTemplateFields.value.filter((field) => field.required).map((field) => field.label).join("、") || "无");
 
 function detailLabel(key) {
-  return ({ code: "编码", name: "名称", status: "状态", bizStatus: "业务状态", contactPerson: "联系人", contactPhone: "联系电话", address: "地址", supplyScope: "供货范围", categoryName: "分类", categoryId: "分类", categoryLevel: "层级", parentId: "上级分类", parentName: "上级分类", specification: "规格", unit: "单位", referencePrice: "参考价", supplierName: "供应商", supplierCode: "供应商编码", materialName: "物资名称", materialCode: "物资编码", warehouseName: "仓库名称", warehouseCode: "仓库编码", openingQty: "期初数量", startDate: "开始日期", endDate: "结束日期", prefix: "前缀", suffix: "后缀", serialLength: "流水位数", currentSerialNo: "当前流水号", updateTime: "更新时间", createTime: "创建时间", remark: "备注" })[key] || key;
+  return ({ code: "编码", name: "名称", status: "状态", bizStatus: "业务状态", contactPerson: "联系人", contactPhone: "联系电话", address: "地址", supplyScope: "供货范围", enterpriseTypeLabel: "类型", categoryName: "分类", categoryId: "分类", categoryLevel: "层级", parentId: "上级分类", parentName: "上级分类", specification: "规格", unit: "单位", referencePrice: "参考价", manufacturerName: "生产厂商", managerName: "库管员", dictSourceLabel: "字典来源", supplierName: "供应商", supplierCode: "供应商编码", supplyMode: "供货模式", materialName: "物资名称", materialCode: "物资编码", warehouseName: "仓库名称", warehouseCode: "仓库编码", openingQty: "期初数量", startDate: "开始日期", endDate: "结束日期", prefix: "前缀", suffix: "后缀", serialLength: "流水位数", currentSerialNo: "当前流水号", updateTime: "更新时间", createTime: "创建时间", remark: "备注" })[key] || key;
 }
 
 function importFieldLabel(key) {
@@ -512,15 +527,21 @@ const templateOptions = computed(() => templateDrawer.templates.map((item) => ({
 const templateFields = computed(() => activeConfig.value.columns.filter((item) => !["status", "bizStatus", "actions"].includes(item.key)).map((item) => ({ key: item.key, label: item.title })));
 const selectedTemplateBlock = computed(() => templateDrawer.blocks.find((item) => item.id === templateDrawer.selectedBlockId) || null);
 const templatePreviewSource = computed(() => selectedRows.value[0] || pagedRows.value[0] || displayRows.value[0] || activeConfig.value.importExample?.[0] || {});
-const templatePreviewEntries = computed(() => templateDrawer.blocks.slice(0, 6).map((block) => ({ label: block.label, value: formatPreviewValue(templatePreviewSource.value?.[block.key]) })));
+const templatePreviewEntries = computed(() => templateDrawer.blocks.slice(0, 6).map((block) => ({ label: block.label, value: formatFieldValue(block.key, templatePreviewSource.value?.[block.key]) })));
 const detailEntries = computed(() => {
   if (!detailDrawer.record) return [];
-  return Object.entries(detailDrawer.record).filter(([key, value]) => !["raw", "deleteFlag"].includes(key) && value !== undefined && value !== null && value !== "").map(([key, value]) => ({ label: detailLabel(key), value: typeof value === "object" ? JSON.stringify(value) : String(value) }));
+  return Object.entries(detailDrawer.record).filter(([key, value]) => !["raw", "deleteFlag"].includes(key) && value !== undefined && value !== null && value !== "").map(([key, value]) => ({ label: detailLabel(key), value: formatFieldValue(key, value) }));
 });
 
-function formatPreviewValue(value) {
+function isDateColumn(key) {
+  const normalized = String(key || "").toLowerCase();
+  return normalized.includes("time") || normalized.includes("date") || normalized.endsWith("at");
+}
+
+function formatFieldValue(key, value) {
   if (value === undefined || value === null || value === "") return "-";
-  return typeof value === "object" ? JSON.stringify(value) : String(value);
+  if (typeof value === "object") return JSON.stringify(value);
+  return formatDateByKey(key, value);
 }
 
 function templateAlignLabel(value) {
@@ -548,6 +569,14 @@ function downloadBlob(blob, fileName) {
   link.download = fileName;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+function fileNameFromDisposition(disposition, fallback) {
+  if (!disposition) return fallback;
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) return decodeURIComponent(utf8Match[1]);
+  const asciiMatch = disposition.match(/filename="?([^";]+)"?/i);
+  return asciiMatch?.[1] || fallback;
 }
 
 function readFileAsText(file) {
@@ -594,22 +623,32 @@ async function parseImportFile(file) {
   }
   throw new Error("当前仅支持 .xlsx / .xls / .csv / .txt / .json 文件。");
 }
+
 function resetFilters() {
   Object.keys(filters).forEach((key) => delete filters[key]);
+  Object.keys(appliedFilters).forEach((key) => delete appliedFilters[key]);
   (activeConfig.value.queryFields || []).forEach((field) => {
     filters[field.key] = undefined;
+    appliedFilters[field.key] = undefined;
+  });
+  pagination.current = 1;
+}
+
+function applyFilters() {
+  Object.keys(appliedFilters).forEach((key) => delete appliedFilters[key]);
+  (activeConfig.value.queryFields || []).forEach((field) => {
+    appliedFilters[field.key] = filters[field.key];
   });
   pagination.current = 1;
 }
 
 function resetImportDraft() {
-  importDrawer.rowsText = JSON.stringify(activeConfig.value.importExample || [], null, 2);
   importDrawer.fileName = "示例数据";
   importDrawer.sheetName = "";
 }
 
 async function loadSupportData() {
-  const keys = new Set(currentPageConfig.value.kind === "tabs" ? currentPageConfig.value.tabs.flatMap((item) => item.supportKeys || []) : activeConfig.value.supportKeys || []);
+  const keys = new Set(currentPageConfig.value.kind === "tabs" ? visibleTabs.value.flatMap((item) => item.supportKeys || []) : activeConfig.value.supportKeys || []);
   if (!keys.size) {
     supportState.enterprises = [];
     supportState.categories = [];
@@ -618,7 +657,7 @@ async function loadSupportData() {
     supportState.users = [];
     return;
   }
-  const results = await Promise.all(Array.from(keys).map(async (key) => [key, (await fetchModuleRecords(key, { page: 1, pageSize: 500 })).data]));
+  const results = await Promise.all(Array.from(keys).map(async (key) => [key, await fetchAllModuleRecords(key, { pageSize: 500 })]));
   const map = Object.fromEntries(results);
   supportState.enterprises = (map["enterprise-dict"] || []).map((item) => enrichRecord("enterprise-dict", item, supportState));
   supportState.categories = (map["material-categories"] || []).map((item) => enrichRecord("material-categories", item, supportState));
@@ -631,15 +670,23 @@ async function reloadCurrent() {
   loading.value = true;
   error.value = "";
   try {
-    rawRecords.value = (await fetchModuleRecords(currentModuleKey.value, { page: 1, pageSize: 500 })).data || [];
+    rawRecords.value = await fetchAllModuleRecords(currentModuleKey.value, {
+      pageSize: 500,
+      ...(activeConfig.value.fixedFilters || {}),
+    });
   } catch (err) {
-    error.value = err.message || "加载失败";
+    if (err?.errorFields) {
+      error.value = "表单校验未通过，请检查必填项后重试";
+      return;
+    }
+    error.value = pageErrorMessage(err, "加载失败");
   } finally {
     loading.value = false;
   }
 }
 
 function openCreate() {
+  error.value = "";
   editor.mode = "create";
   editor.record = null;
   editor.form = buildDefaultForm(activeConfig.value, selectedCategoryRecord.value);
@@ -647,10 +694,16 @@ function openCreate() {
 }
 
 function openEdit(record) {
+  error.value = "";
   editor.mode = "edit";
   editor.record = record;
   editor.form = buildDefaultForm(activeConfig.value, selectedCategoryRecord.value, record);
   editor.visible = true;
+}
+
+function openRootCreate() {
+  selectedCategoryKeys.value = [];
+  openCreate();
 }
 
 function openDetail(record) {
@@ -658,11 +711,45 @@ function openDetail(record) {
   detailDrawer.visible = true;
 }
 
+function handleCategorySelect(keys) {
+  selectedCategoryKeys.value = keys;
+  pagination.current = 1;
+}
+
+function clearCategorySelection() {
+  selectedCategoryKeys.value = [];
+  pagination.current = 1;
+}
+
+function isSystemDictionaryRecord(record) {
+  return currentModuleKey.value === "base-dictionaries" && record?.dictSource === "system";
+}
+
+function canEditRecord(record) {
+  return canManageCurrentModule.value && activeConfig.value.allowEdit !== false;
+}
+
+function canDeleteRecord(record) {
+  if (!canManageCurrentModule.value || !activeConfig.value.allowDelete) return false;
+  return !isSystemDictionaryRecord(record);
+}
+
+function canToggleRecordStatus(record, _nextStatus) {
+  return canManageCurrentModule.value && activeConfig.value.allowRowStatus;
+}
+
+function isFieldDisabled(field, record = editor.record) {
+  if (field.key === "parentId" && Number(editor.form.categoryLevel || 1) === 1) return true;
+  if (currentModuleKey.value === "base-dictionaries" && field.key === "dictSource" && record?.dictSource === "system") return true;
+  return false;
+}
+
 function bindTableRow(record) {
   return { class: "master-data-row", onClick: () => openDetail(record) };
 }
 
 async function submitEditor() {
+  error.value = "";
   try {
     await editorFormRef.value?.validate();
     if (Object.prototype.hasOwnProperty.call(editor.form, "code") && editor.form.code) {
@@ -672,18 +759,12 @@ async function submitEditor() {
     const payload = buildPayload(activeConfig.value, editor.form);
     if (editor.mode === "create") await createModuleRecord(currentModuleKey.value, payload);
     else await updateModuleRecord(currentModuleKey.value, editor.record.id, payload);
-    editor.visible = false;
     message.success("保存成功");
     await Promise.all([loadSupportData(), reloadCurrent()]);
   } catch (err) {
-    if (err?.errorFields) return;
-    error.value = err.message || "保存失败";
+    error.value = pageErrorMessage(err, "保存失败");
   }
-}
-
-function handleCategoryTreeSelect(keys) {
-  selectedCategoryId.value = keys.length ? Number(keys[0]) : null;
-  pagination.current = 1;
+  editor.visible = false;
 }
 
 function handleTableChange(nextPagination, _filters, sorter) {
@@ -697,7 +778,9 @@ function handleTableChange(nextPagination, _filters, sorter) {
 
 function removeRecord(record) {
   const childCount = activeConfig.value.kind === "tree" ? displayRows.value.filter((item) => Number(item.parentId) === Number(record.id)).length : 0;
-  const content = activeConfig.value.kind === "tree" ? (childCount ? `当前分类下还有 ${childCount} 个直属子分类，请确认删除影响。` : "删除分类前请确认没有下游引用。") : "删除后该记录将不再出现在列表中。";
+  const content = activeConfig.value.kind === "tree"
+    ? (childCount ? `当前分类下还有 ${childCount} 个直属子分类，请确认删除影响。` : "删除分类前请确认没有下游引用。")
+    : "删除后该记录将不再出现在列表中。";
   Modal.confirm({
     title: `确认删除 ${record.name || record.code} 吗？`,
     content,
@@ -707,7 +790,7 @@ function removeRecord(record) {
         message.success("记录已删除");
         await reloadCurrent();
       } catch (err) {
-        error.value = err.message || "删除失败";
+        error.value = pageErrorMessage(err, "删除失败");
       }
     },
   });
@@ -722,7 +805,7 @@ function setStatus(record, nextStatus) {
         message.success("状态已更新");
         await reloadCurrent();
       } catch (err) {
-        error.value = err.message || "状态更新失败";
+        error.value = pageErrorMessage(err, "状态更新失败");
       }
     },
   });
@@ -738,7 +821,7 @@ function batchSetStatus(nextStatus) {
         message.success("批量操作成功");
         await reloadCurrent();
       } catch (err) {
-        error.value = err.message || "批量操作失败";
+        error.value = pageErrorMessage(err, "批量操作失败");
       }
     },
   });
@@ -750,7 +833,7 @@ async function cloneRecord(record) {
     message.success("克隆成功");
     await reloadCurrent();
   } catch (err) {
-    error.value = err.message || "克隆失败";
+    error.value = pageErrorMessage(err, "克隆失败");
   }
 }
 
@@ -767,7 +850,7 @@ async function beforeImportUpload(file) {
     importDrawer.sheetName = sheetName;
     message.success(`已读取文件 ${file.name}${sheetName ? ` / 工作表 ${sheetName}` : ""}`);
   } catch (err) {
-    error.value = err.message || "文件解析失败";
+    error.value = pageErrorMessage(err, "文件解析失败");
   }
   return false;
 }
@@ -793,27 +876,35 @@ async function submitImport() {
     message.success("导入成功");
     await Promise.all([loadSupportData(), reloadCurrent()]);
   } catch (err) {
-    error.value = err.message || "导入失败";
+    error.value = pageErrorMessage(err, "导入失败");
   }
 }
 
 async function runExport() {
   try {
-    const result = await exportModule(currentModuleKey.value, { format: "excel" });
-    message.success(`导出任务已生成，共 ${result.total || 0} 条记录`);
+    const columns = activeConfig.value.columns.map((column) => ({ key: column.key, title: column.title }));
+    const response = await exportModule(currentModuleKey.value, { format: "csv", columns: JSON.stringify(columns), ...(activeConfig.value.fixedFilters || {}) });
+    const fallbackName = `${currentModuleKey.value}-${Date.now()}.csv`;
+    const fileName = fileNameFromDisposition(response.headers?.["content-disposition"], fallbackName);
+    downloadBlob(response.data, fileName);
+    message.success(`CSV 文件已下载：${fileName}`);
   } catch (err) {
-    error.value = err.message || "导出失败";
+    error.value = pageErrorMessage(err, "导出失败");
   }
 }
 
 async function runPrint() {
   try {
-    const result = await printModule(currentModuleKey.value, { ids: selectedRowKeys.value.length ? selectedRowKeys.value : pagedRows.value.slice(0, 5).map((item) => item.id), templateId: templateDrawer.templateId });
+    const result = await printModule(currentModuleKey.value, {
+      ids: selectedRowKeys.value.length ? selectedRowKeys.value : pagedRows.value.slice(0, 5).map((item) => item.id),
+      templateId: templateDrawer.templateId,
+    });
     message.success(`打印预览已生成，模板：${result.template?.templateName || "系统默认"}`);
   } catch (err) {
-    error.value = err.message || "打印失败";
+    error.value = pageErrorMessage(err, "打印失败");
   }
 }
+
 async function openTemplateDrawer() {
   templateDrawer.visible = true;
   templateDrawer.templateId = undefined;
@@ -827,7 +918,7 @@ async function openTemplateDrawer() {
   try {
     templateDrawer.templates = await fetchTemplates(currentModuleKey.value);
   } catch (err) {
-    error.value = err.message || "模板加载失败";
+    error.value = pageErrorMessage(err, "模板加载失败");
   }
 }
 
@@ -922,7 +1013,7 @@ async function saveTemplate() {
     templateDrawer.templates = await fetchTemplates(currentModuleKey.value);
     message.success("模板已保存");
   } catch (err) {
-    error.value = err.message || "模板保存失败";
+    error.value = pageErrorMessage(err, "模板保存失败");
   }
 }
 
@@ -932,17 +1023,18 @@ async function setTemplateDefault() {
     templateDrawer.templates = await fetchTemplates(currentModuleKey.value);
     message.success("已设为默认模板");
   } catch (err) {
-    error.value = err.message || "设置默认模板失败";
+    error.value = pageErrorMessage(err, "设置默认模板失败");
   }
 }
 
 async function generatePeriods() {
   try {
-    await runSpecial("accounting-periods", "batch-generate-periods", { year: specialForms.periodYear });
-    message.success(`已批量生成 ${specialForms.periodYear} 年期间`);
+    const result = await runSpecial("accounting-periods", "batch-generate-periods", { year: specialForms.periodYear });
+    const skippedCount = result.skipped?.length || 0;
+    message.success(skippedCount ? `已生成 ${result.count} 条，跳过 ${skippedCount} 条已存在期间` : `已批量生成 ${specialForms.periodYear} 年期间`);
     await reloadCurrent();
   } catch (err) {
-    error.value = err.message || "期间生成失败";
+    error.value = pageErrorMessage(err, "期间生成失败");
   }
 }
 
@@ -951,25 +1043,47 @@ async function previewRule() {
     const result = await runSpecial("document-number-rules", "preview-code", { prefix: specialForms.rulePrefix, serial: specialForms.ruleSerial });
     message.success(`编号预览：${result.preview || result.code || "生成成功"}`);
   } catch (err) {
-    error.value = err.message || "编号预览失败";
+    error.value = pageErrorMessage(err, "编号预览失败");
   }
 }
 
 async function syncPage() {
-  if (currentPageConfig.value.kind === "tabs" && !currentPageConfig.value.tabs.some((item) => item.key === activeTabKey.value)) {
-    activeTabKey.value = currentPageConfig.value.tabs[0].key;
+  if (currentPageConfig.value.kind === "tabs" && visibleTabs.value.length && !visibleTabs.value.some((item) => item.key === activeTabKey.value)) {
+    activeTabKey.value = visibleTabs.value[0].key;
   }
   selectedRowKeys.value = [];
-  selectedCategoryId.value = null;
+  selectedCategoryKeys.value = [];
   resetFilters();
   resetImportDraft();
+  if (currentPageConfig.value.kind === "tabs" && visibleTabs.value.length === 0) {
+    rawRecords.value = [];
+    return;
+  }
   await loadSupportData();
   await reloadCurrent();
+  if (activeConfig.value.kind === "tree" && categoryTreeData.value.length) {
+    selectedCategoryKeys.value = [categoryTreeData.value[0].key];
+  }
 }
 
 watch(() => [route.path, activeTabKey.value], async () => {
   await syncPage();
 });
+
+watch(
+  () => editor.form.categoryLevel,
+  () => {
+    if (currentModuleKey.value !== "material-categories") return;
+    const allowedIds = new Set(optionsMap.value.categoryParentOptions.map((item) => item.value));
+    if (Number(editor.form.categoryLevel || 1) === 1) {
+      editor.form.parentId = undefined;
+      return;
+    }
+    if (editor.form.parentId && !allowedIds.has(editor.form.parentId)) {
+      editor.form.parentId = undefined;
+    }
+  }
+);
 
 watch(() => sortedRows.value.length, (total) => {
   pagination.total = total;
@@ -981,3 +1095,9 @@ onMounted(async () => {
   await syncPage();
 });
 </script>
+
+<style scoped>
+.master-datetime-cell {
+  white-space: nowrap;
+}
+</style>

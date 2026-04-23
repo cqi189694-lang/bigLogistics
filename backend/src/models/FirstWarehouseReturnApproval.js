@@ -22,6 +22,22 @@ export default function defineFirstWarehouseReturnApproval(sequelize) {
     type: DataTypes.STRING(20),
     allowNull: false,
   },
+  node_order: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+  },
+  node_name: {
+    type: DataTypes.STRING(50),
+    allowNull: true,
+  },
+  approval_mode: {
+    type: DataTypes.STRING(20),
+    allowNull: true,
+  },
+  approval_time_limit: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+  },
   approval_result: {
     type: DataTypes.STRING(20),
     allowNull: false,

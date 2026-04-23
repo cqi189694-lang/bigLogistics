@@ -206,6 +206,17 @@ export function buildDefaultForm(config, selectedCategoryRecord, record = null) 
   for (const field of config.formFields || []) {
     form[field.key] = record?.[field.key] ?? "";
   }
+  if (config.moduleKey === "base-dictionaries" && !record) {
+    form.dictSource = "custom";
+  }
+  if (config.moduleKey === "accounting-periods" && !record && !form.bizStatus) {
+    form.bizStatus = "会计期间";
+  }
+  if (config.moduleKey === "document-number-rules" && !record) {
+    form.serialLength = form.serialLength || 4;
+    form.startSerialNo = form.startSerialNo || 1;
+    form.currentSerialNo = form.currentSerialNo || 1;
+  }
   if (config.fixedFilters?.enterpriseType) {
     form.enterpriseType = config.fixedFilters.enterpriseType;
   }

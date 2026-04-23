@@ -192,7 +192,14 @@ export async function listTemplates(moduleKey) {
 export async function createTemplate(moduleKey, payload) {
   ensureModule(moduleKey);
   const direct = await createDirectModuleTemplate(moduleKey, payload);
-  if (direct) return direct;
+  if (direct) {
+    if (moduleKey === "report-center") {
+      await logReportTemplateAction("templateCreate", direct, {
+        operator: payload.createUser || "admin",
+      });
+    }
+    return direct;
+  }
   const db = await readDb();
   const bucket = db.templates[moduleKey] || [];
   const id = nextId(bucket);
@@ -212,13 +219,31 @@ export async function createTemplate(moduleKey, payload) {
   bucket.push(tpl);
   db.templates[moduleKey] = bucket;
   await writeDb(db);
+  if (moduleKey === "report-center") {
+    await logReportTemplateAction("templateCreate", tpl, {
+      operator: payload.createUser || "admin",
+      reportType: payload.templateType || tpl.content?.reportType,
+    });
+  }
   return tpl;
 }
 
 export async function updateTemplate(moduleKey, id, payload) {
   ensureModule(moduleKey);
   const direct = await updateDirectModuleTemplate(moduleKey, id, payload);
-  if (direct) return direct;
+  if (direct) {
+    if (moduleKey === "report-center") {
+      const action = payload.deleteFlag === 1
+        ? "templateDelete"
+        : payload.isDefault === 1
+          ? "templateSetDefault"
+          : "templateUpdate";
+      await logReportTemplateAction(action, direct, {
+        operator: payload.createUser || "admin",
+      });
+    }
+    return direct;
+  }
   const db = await readDb();
   const bucket = db.templates[moduleKey] || [];
   const index = bucket.findIndex((it) => Number(it.id) === Number(id) && it.deleteFlag !== 1);
@@ -235,6 +260,17 @@ export async function updateTemplate(moduleKey, id, payload) {
   };
   db.templates[moduleKey] = bucket;
   await writeDb(db);
+  if (moduleKey === "report-center") {
+    const action = payload.deleteFlag === 1
+      ? "templateDelete"
+      : payload.isDefault === 1
+        ? "templateSetDefault"
+        : "templateUpdate";
+    await logReportTemplateAction(action, bucket[index], {
+      operator: payload.createUser || "admin",
+      reportType: payload.templateType || bucket[index].content?.reportType,
+    });
+  }
   return bucket[index];
 }
 
@@ -271,9 +307,11 @@ export async function setWorkflow(moduleKey, workflow) {
 }
 
 export async function exportModuleData(moduleKey, query = {}) {
-  const result = await listRecords(moduleKey, query);
+  const result = await listRecords(moduleKey, { ...query, page: 1, pageSize: query.pageSize || 100000 });
+  const moduleMeta = prdModules.find((item) => item.key === moduleKey);
   return {
     moduleKey,
+    moduleName: moduleMeta?.name || moduleKey,
     total: result.total,
     exportedAt: nowISO(),
     format: query.format || "excel",
@@ -304,6 +342,21 @@ function logReportAction(db, action, reportType, detail) {
   });
 }
 
+async function logReportTemplateAction(action, template, detail = {}) {
+  const db = await readDb();
+  const reportType = template?.templateType || detail.reportType || "report-center";
+  const payload = {
+    templateId: template?.id || null,
+    templateName: template?.templateName || "",
+    operator: detail.operator || template?.createUser || "admin",
+    reportType,
+    ...detail,
+  };
+  logReportAction(db, action, reportType, payload);
+  await saveDirectReportLog(action, reportType, payload);
+  await writeDb(db);
+}
+
 function ensureDateRange(filters = {}) {
   const startDate = String(filters.startDate || "").trim();
   const endDate = String(filters.endDate || "").trim();
@@ -327,12 +380,126 @@ function filterByTime(items, fieldName, range) {
 }
 
 function filterByKeyword(items, filters = {}) {
-  const warehouse = String(filters.warehouse || "").trim().toLowerCase();
-  const material = String(filters.material || "").trim().toLowerCase();
+  const warehouses = Array.isArray(filters.warehouse)
+    ? filters.warehouse
+    : filters.warehouse
+      ? [filters.warehouse]
+      : [];
+  const materials = Array.isArray(filters.material)
+    ? filters.material
+    : filters.material
+      ? [filters.material]
+      : [];
+  const normalizedWarehouses = warehouses
+    .map((item) => String(item || "").trim().toLowerCase())
+    .filter(Boolean);
+  const normalizedMaterials = materials
+    .map((item) => String(item || "").trim().toLowerCase())
+    .filter(Boolean);
   return items.filter((item) => {
     const text = JSON.stringify(item).toLowerCase();
-    if (warehouse && !text.includes(warehouse)) return false;
-    if (material && !text.includes(material)) return false;
+    if (normalizedWarehouses.length && !normalizedWarehouses.some((keyword) => text.includes(keyword))) {
+      return false;
+    }
+    if (normalizedMaterials.length && !normalizedMaterials.some((keyword) => text.includes(keyword))) {
+      return false;
+    }
+    return true;
+  });
+}
+
+function normalizeReportFilterText(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function collectMaterialCodes(item = {}) {
+  const codes = new Set();
+  if (item.code) codes.add(String(item.code));
+  if (item.materialCode) codes.add(String(item.materialCode));
+  if (Array.isArray(item.lines)) {
+    item.lines.forEach((line) => {
+      if (line?.materialCode) codes.add(String(line.materialCode));
+    });
+  }
+  return Array.from(codes);
+}
+
+function matchesMaterialInventoryStatus(item, expected) {
+  if (!expected) return true;
+  if (expected === "locked") return Number(item.enabled) !== 1;
+  if (expected === "warning") return Number(item.stockQty || 0) <= 0;
+  if (expected === "normal") return Number(item.enabled) === 1 && Number(item.stockQty || 0) > 0;
+  return true;
+}
+
+function buildMaterialCodeSet(materials, filters = {}) {
+  const materialCategory = normalizeReportFilterText(filters.materialCategory);
+  const inventoryStatus = normalizeReportFilterText(filters.inventoryStatus);
+  if (!materialCategory && !inventoryStatus) return null;
+
+  const categoryAliases = {
+    medicine: new Set(["medicine", "药品"]),
+    consumable: new Set(["consumable", "耗材"]),
+    equipment: new Set(["equipment", "器械"]),
+  };
+
+  const rows = materials.filter((item) => {
+    if (materialCategory) {
+      const aliases = categoryAliases[materialCategory] || new Set([materialCategory]);
+      const categoryValue = normalizeReportFilterText(item.category || item.categoryName);
+      if (!aliases.has(categoryValue)) {
+        return false;
+      }
+    }
+    return matchesMaterialInventoryStatus(item, inventoryStatus);
+  });
+
+  return new Set(
+    rows
+      .map((item) => String(item.code || item.materialCode || ""))
+      .filter(Boolean)
+  );
+}
+
+function filterReportItems(items, filters = {}, options = {}) {
+  const documentStatus = normalizeReportFilterText(filters.documentStatus);
+  const userId = normalizeReportFilterText(filters.userId);
+  const stockMovementType = normalizeReportFilterText(filters.stockMovementType);
+  const invoiceType = normalizeReportFilterText(filters.invoiceType);
+  const temporaryStatus = normalizeReportFilterText(filters.temporaryStatus);
+  const materialCodeSet = options.materialCodeSet || null;
+  const defaultMovementType = normalizeReportFilterText(options.defaultMovementType);
+
+  return items.filter((item) => {
+    const status = normalizeReportFilterText(item.status);
+    const itemText = JSON.stringify(item).toLowerCase();
+    const itemMovementTypes = [
+      defaultMovementType,
+      normalizeReportFilterText(item.changeType),
+      normalizeReportFilterText(item.relatedOrderType),
+      normalizeReportFilterText(item.orderType),
+      normalizeReportFilterText(item.moduleKey),
+    ].filter(Boolean);
+    const itemMaterialCodes = collectMaterialCodes(item);
+
+    if (documentStatus && status && status !== documentStatus) return false;
+    if (userId && !itemText.includes(userId)) return false;
+    if (stockMovementType && itemMovementTypes.length && !itemMovementTypes.includes(stockMovementType)) {
+      return false;
+    }
+    if (materialCodeSet && itemMaterialCodes.length && !itemMaterialCodes.some((code) => materialCodeSet.has(code))) {
+      return false;
+    }
+    if (invoiceType && item.invoiceType !== undefined && normalizeReportFilterText(item.invoiceType) !== invoiceType) {
+      return false;
+    }
+    if (
+      temporaryStatus &&
+      item.temporaryStatus !== undefined &&
+      normalizeReportFilterText(item.temporaryStatus) !== temporaryStatus
+    ) {
+      return false;
+    }
     return true;
   });
 }
@@ -385,15 +552,15 @@ function buildPsiMonthly(stockIns, stockOuts, materials, range) {
   });
   return {
     columns: [
-      { key: "month", label: "Month" },
-      { key: "materialCode", label: "Material Code" },
-      { key: "materialName", label: "Material Name" },
-      { key: "stockInQty", label: "Stock-In Qty" },
-      { key: "stockInAmount", label: "Stock-In Amount" },
-      { key: "stockOutQty", label: "Stock-Out Qty" },
-      { key: "stockOutAmount", label: "Stock-Out Amount" },
-      { key: "endingQty", label: "Ending Qty" },
-      { key: "endingAmount", label: "Ending Amount" }
+      { key: "month", label: "月份" },
+      { key: "materialCode", label: "物资编码" },
+      { key: "materialName", label: "物资名称" },
+      { key: "stockInQty", label: "入库数量" },
+      { key: "stockInAmount", label: "入库金额" },
+      { key: "stockOutQty", label: "出库数量" },
+      { key: "stockOutAmount", label: "出库金额" },
+      { key: "endingQty", label: "期末数量" },
+      { key: "endingAmount", label: "期末金额" }
     ],
     rows
   };
@@ -412,11 +579,11 @@ function buildHeaderSummary(items, dateField, keyLabel) {
   }
   return {
     columns: [
-      { key: "month", label: "Month" },
+      { key: "month", label: "月份" },
       { key: "category", label: keyLabel },
-      { key: "orderCount", label: "Order Count" },
-      { key: "totalQuantity", label: "Total Qty" },
-      { key: "totalAmount", label: "Total Amount" }
+      { key: "orderCount", label: "单据数" },
+      { key: "totalQuantity", label: "总数量" },
+      { key: "totalAmount", label: "总金额" }
     ],
     rows: toRowsFromMap(map, [
       { key: "month" },
@@ -431,12 +598,12 @@ function buildHeaderSummary(items, dateField, keyLabel) {
 function buildCurrentInventory(materials) {
   return {
     columns: [
-      { key: "code", label: "Material Code" },
-      { key: "name", label: "Material Name" },
-      { key: "specification", label: "Specification" },
-      { key: "unit", label: "Unit" },
-      { key: "stockQty", label: "Current Qty" },
-      { key: "stockAmount", label: "Current Amount" }
+      { key: "code", label: "物资编码" },
+      { key: "name", label: "物资名称" },
+      { key: "specification", label: "规格型号" },
+      { key: "unit", label: "单位" },
+      { key: "stockQty", label: "现存量" },
+      { key: "stockAmount", label: "现存金额" }
     ],
     rows: materials.map((item) => ({
       code: item.code,
@@ -453,14 +620,14 @@ function buildInventoryLedger(changeLogs, materials, range) {
   const materialNameMap = new Map(materials.map((item) => [item.code, item.name]));
   return {
     columns: [
-      { key: "operateTime", label: "Operate Time" },
-      { key: "materialCode", label: "Material Code" },
-      { key: "materialName", label: "Material Name" },
-      { key: "changeType", label: "Change Type" },
-      { key: "changeQuantity", label: "Change Qty" },
-      { key: "changeAmount", label: "Change Amount" },
-      { key: "relatedOrderType", label: "Order Type" },
-      { key: "relatedOrderId", label: "Order ID" }
+      { key: "operateTime", label: "操作时间" },
+      { key: "materialCode", label: "物资编码" },
+      { key: "materialName", label: "物资名称" },
+      { key: "changeType", label: "变动类型" },
+      { key: "changeQuantity", label: "变动数量" },
+      { key: "changeAmount", label: "变动金额" },
+      { key: "relatedOrderType", label: "关联单据类型" },
+      { key: "relatedOrderId", label: "关联单据号" }
     ],
     rows: filterByTime(changeLogs, "operateTime", range).map((item) => ({
       operateTime: item.operateTime,
@@ -512,47 +679,78 @@ async function buildReportDataset(payload = {}) {
   const filters = payload.filters || {};
   const range = ensureDateRange(filters);
   const business = await readBusinessDb();
-  const approvedStockIn = filterByKeyword((business.stockIns || []).filter((item) => item.deleteFlag !== 1 && item.status === "approved"), filters);
-  const approvedStockOut = filterByKeyword((business.stockOuts || []).filter((item) => item.deleteFlag !== 1 && item.status === "approved"), filters);
-  const approvedPurchase = filterByKeyword((business.purchaseOrders || []).filter((item) => item.deleteFlag !== 1), filters);
-  const approvedReturns = filterByKeyword((business.returnOrders || []).filter((item) => item.deleteFlag !== 1), filters);
-  const approvedLoss = filterByKeyword((business.lossOrders || []).filter((item) => item.deleteFlag !== 1), filters);
-  const approvedOverflow = filterByKeyword((business.overflowOrders || []).filter((item) => item.deleteFlag !== 1), filters);
-  const materials = filterByKeyword(business.materials || [], filters);
-  const logs = filterByKeyword(business.inventoryChangeLogs || [], filters);
+  const materialCodeSet = buildMaterialCodeSet(business.materials || [], filters);
+  const materials = filterReportItems(filterByKeyword(business.materials || [], filters), filters, {
+    materialCodeSet,
+  });
+  const purchaseOrders = filterReportItems(
+    filterByKeyword((business.purchaseOrders || []).filter((item) => item.deleteFlag !== 1), filters),
+    filters,
+    { materialCodeSet }
+  );
+  const stockIns = filterReportItems(
+    filterByKeyword((business.stockIns || []).filter((item) => item.deleteFlag !== 1), filters),
+    filters,
+    { materialCodeSet, defaultMovementType: "stockIn" }
+  );
+  const stockOuts = filterReportItems(
+    filterByKeyword((business.stockOuts || []).filter((item) => item.deleteFlag !== 1), filters),
+    filters,
+    { materialCodeSet, defaultMovementType: "stockOut" }
+  );
+  const returnOrders = filterReportItems(
+    filterByKeyword((business.returnOrders || []).filter((item) => item.deleteFlag !== 1), filters),
+    filters,
+    { materialCodeSet, defaultMovementType: "returnOrder" }
+  );
+  const lossOrders = filterReportItems(
+    filterByKeyword((business.lossOrders || []).filter((item) => item.deleteFlag !== 1), filters),
+    filters,
+    { materialCodeSet, defaultMovementType: "lossOrder" }
+  );
+  const overflowOrders = filterReportItems(
+    filterByKeyword((business.overflowOrders || []).filter((item) => item.deleteFlag !== 1), filters),
+    filters,
+    { materialCodeSet, defaultMovementType: "overflowOrder" }
+  );
+  const logs = filterReportItems(
+    filterByKeyword(business.inventoryChangeLogs || [], filters),
+    filters,
+    { materialCodeSet }
+  );
 
   let dataset;
   if (reportType === "finance-psi") {
-    dataset = buildPsiMonthly(approvedStockIn, approvedStockOut, materials, range);
+    dataset = buildPsiMonthly(stockIns, stockOuts, materials, range);
   } else if (reportType === "finance-stockin") {
-    dataset = buildHeaderSummary(filterByTime(approvedStockIn, "inboundTime", range), "inboundTime", "Inbound Mode");
+    dataset = buildHeaderSummary(filterByTime(stockIns, "inboundTime", range), "inboundTime", "入库方式");
   } else if (reportType === "finance-stockout") {
-    dataset = buildHeaderSummary(filterByTime(approvedStockOut, "outboundTime", range), "outboundTime", "Outbound Mode");
+    dataset = buildHeaderSummary(filterByTime(stockOuts, "outboundTime", range), "outboundTime", "出库方式");
   } else if (reportType === "finance-temporary") {
     dataset = {
       columns: [
-        { key: "month", label: "Month" },
-        { key: "pendingPurchaseAmount", label: "Pending Purchase Amount" },
-        { key: "pendingStockInAmount", label: "Pending Stock-In Amount" }
+        { key: "month", label: "月份" },
+        { key: "pendingPurchaseAmount", label: "待入账采购金额" },
+        { key: "pendingStockInAmount", label: "待入账入库金额" }
       ],
       rows: [
         {
           month: (range.startDate || todayText()).slice(0, 7),
-          pendingPurchaseAmount: approvedPurchase.filter((item) => item.status !== "approved").reduce((sum, item) => sum + Number(item.totalAmount || 0), 0),
-          pendingStockInAmount: approvedStockIn.filter((item) => item.status !== "approved").reduce((sum, item) => sum + Number(item.totalAmount || 0), 0)
+          pendingPurchaseAmount: purchaseOrders.filter((item) => item.status !== "approved").reduce((sum, item) => sum + Number(item.totalAmount || 0), 0),
+          pendingStockInAmount: stockIns.filter((item) => item.status !== "approved").reduce((sum, item) => sum + Number(item.totalAmount || 0), 0)
         }
       ]
     };
   } else if (reportType === "finance-invoice") {
     dataset = {
       columns: [
-        { key: "source", label: "Source" },
-        { key: "orderCount", label: "Order Count" },
-        { key: "totalAmount", label: "Total Amount" }
+        { key: "source", label: "来源" },
+        { key: "orderCount", label: "单据数" },
+        { key: "totalAmount", label: "总金额" }
       ],
       rows: [
-        { source: "purchaseOrders", orderCount: approvedPurchase.length, totalAmount: approvedPurchase.reduce((sum, item) => sum + Number(item.totalAmount || 0), 0) },
-        { source: "returnOrders", orderCount: approvedReturns.length, totalAmount: approvedReturns.reduce((sum, item) => sum + Number(item.totalAmount || 0), 0) }
+        { source: "purchaseOrders", orderCount: purchaseOrders.length, totalAmount: purchaseOrders.reduce((sum, item) => sum + Number(item.totalAmount || 0), 0) },
+        { source: "returnOrders", orderCount: returnOrders.length, totalAmount: returnOrders.reduce((sum, item) => sum + Number(item.totalAmount || 0), 0) }
       ]
     };
   } else if (reportType === "inventory-current") {
@@ -562,47 +760,47 @@ async function buildReportDataset(payload = {}) {
   } else if (reportType === "inventory-flow") {
     dataset = {
       columns: [
-        { key: "operateTime", label: "Operate Time" },
-        { key: "changeType", label: "Business Type" },
-        { key: "materialCode", label: "Material Code" },
-        { key: "changeQuantity", label: "Qty" },
-        { key: "changeAmount", label: "Amount" }
+        { key: "operateTime", label: "操作时间" },
+        { key: "changeType", label: "业务类型" },
+        { key: "materialCode", label: "物资编码" },
+        { key: "changeQuantity", label: "数量" },
+        { key: "changeAmount", label: "金额" }
       ],
       rows: buildInventoryLedger(logs, materials, range).rows
     };
   } else if (reportType === "inventory-detail") {
     dataset = {
       columns: [
-        { key: "orderNo", label: "Order No" },
-        { key: "orderType", label: "Order Type" },
-        { key: "operateDate", label: "Operate Date" },
-        { key: "materialCode", label: "Material Code" },
-        { key: "materialName", label: "Material Name" },
-        { key: "quantity", label: "Qty" },
-        { key: "unitPrice", label: "Unit Price" },
-        { key: "amount", label: "Amount" }
+        { key: "orderNo", label: "单据号" },
+        { key: "orderType", label: "单据类型" },
+        { key: "operateDate", label: "业务日期" },
+        { key: "materialCode", label: "物资编码" },
+        { key: "materialName", label: "物资名称" },
+        { key: "quantity", label: "数量" },
+        { key: "unitPrice", label: "单价" },
+        { key: "amount", label: "金额" }
       ],
       rows: [
-        ...buildOrderDetailRows(approvedStockIn, "inboundTime", "stockIn", range),
-        ...buildOrderDetailRows(approvedStockOut, "outboundTime", "stockOut", range),
-        ...buildOrderDetailRows(approvedReturns, "returnDate", "returnOrder", range),
-        ...buildOrderDetailRows(approvedLoss, "lossDate", "lossOrder", range),
-        ...buildOrderDetailRows(approvedOverflow, "overflowDate", "overflowOrder", range)
+        ...buildOrderDetailRows(stockIns, "inboundTime", "stockIn", range),
+        ...buildOrderDetailRows(stockOuts, "outboundTime", "stockOut", range),
+        ...buildOrderDetailRows(returnOrders, "returnDate", "returnOrder", range),
+        ...buildOrderDetailRows(lossOrders, "lossDate", "lossOrder", range),
+        ...buildOrderDetailRows(overflowOrders, "overflowDate", "overflowOrder", range)
       ]
     };
   } else if (reportType === "inventory-purchase-ledger") {
     dataset = {
       columns: [
-        { key: "orderNo", label: "Purchase No" },
-        { key: "purchaseDept", label: "Purchase Dept" },
-        { key: "purchaseUser", label: "Purchase User" },
-        { key: "supplierCode", label: "Supplier" },
-        { key: "arrivalDeadline", label: "Arrival Deadline" },
-        { key: "status", label: "Status" },
-        { key: "totalQuantity", label: "Qty" },
-        { key: "totalAmount", label: "Amount" }
+        { key: "orderNo", label: "采购单号" },
+        { key: "purchaseDept", label: "采购部门" },
+        { key: "purchaseUser", label: "采购员" },
+        { key: "supplierCode", label: "供应商" },
+        { key: "arrivalDeadline", label: "到货期限" },
+        { key: "status", label: "状态" },
+        { key: "totalQuantity", label: "数量" },
+        { key: "totalAmount", label: "金额" }
       ],
-      rows: filterByTime(approvedPurchase, "arrivalDeadline", range).map((item) => ({
+      rows: filterByTime(purchaseOrders, "arrivalDeadline", range).map((item) => ({
         orderNo: item.orderNo,
         purchaseDept: item.purchaseDept,
         purchaseUser: item.purchaseUser,
@@ -617,13 +815,12 @@ async function buildReportDataset(payload = {}) {
     throw new HttpError(400, "Unsupported report type");
   }
 
-  dataset.rows = filterByKeyword(dataset.rows || [], filters);
   return {
     reportType,
     filters,
     columns: dataset.columns,
-    rows: dataset.rows,
-    summary: summarizeReport(dataset.rows, dataset.columns)
+    rows: dataset.rows || [],
+    summary: summarizeReport(dataset.rows || [], dataset.columns)
   };
 }
 
@@ -631,9 +828,172 @@ function todayText() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function reportPrintTitle(reportType) {
+  return prdModules.find((item) => item.key === reportType)?.name || reportType || "Report";
+}
+
+function previewValueLabel(field, value) {
+  if (value === undefined || value === null || value === "") return "-";
+  const maps = {
+    source: {
+      purchaseOrders: "采购订单",
+      returnOrders: "退货单",
+    },
+    status: {
+      approved: "已审核",
+      submitted: "已提交",
+      draft: "草稿",
+      rejected: "已驳回",
+      normal: "正常",
+      warning: "预警",
+      locked: "冻结",
+    },
+    orderType: {
+      stockIn: "入库单",
+      stockOut: "出库单",
+      returnOrder: "退货单",
+      lossOrder: "报损单",
+      overflowOrder: "报溢单",
+      purchaseOrder: "采购订单",
+    },
+    relatedOrderType: {
+      stockIn: "入库单",
+      stockOut: "出库单",
+      returnOrder: "退货单",
+      lossOrder: "报损单",
+      overflowOrder: "报溢单",
+      purchaseOrder: "采购订单",
+    },
+    changeType: {
+      stockIn: "入库",
+      stockOut: "出库",
+      returnOrder: "退货",
+      lossOrder: "报损",
+      overflowOrder: "报溢",
+    },
+    category: {
+      manual: "手工",
+      purchase: "采购",
+      requisition: "请领",
+    },
+  };
+  if (maps[field]?.[value] !== undefined) {
+    return maps[field][value];
+  }
+  if (/(time|date)$/i.test(field)) {
+    return String(value).replace("T", " ").replace("Z", "");
+  }
+  return value;
+}
+
+function normalizeReportTemplateContent(content = {}) {
+  const pageConfig = content.pageConfig || {
+    pageTitle: content.pageTitle,
+    footerNote: content.footerNote,
+    watermark: content.watermark,
+  };
+  if (content.version === 2 && content.layout) {
+    return {
+      pageConfig,
+      layout: {
+        header: Array.isArray(content.layout.header) ? content.layout.header : [],
+        summary: Array.isArray(content.layout.summary) ? content.layout.summary : [],
+        table: Array.isArray(content.layout.table) ? content.layout.table : [],
+        footer: Array.isArray(content.layout.footer) ? content.layout.footer : [],
+      },
+    };
+  }
+  const legacyBlocks = Array.isArray(content.blocks) ? content.blocks : [];
+  return {
+    pageConfig,
+    layout: {
+      header: legacyBlocks.filter((item) => ["title", "dateRange"].includes(item.key)),
+      summary: legacyBlocks.filter((item) => ["summary", "operator"].includes(item.key)),
+      table: legacyBlocks.filter((item) => !["title", "dateRange", "summary", "operator", "remark"].includes(item.key)),
+      footer: legacyBlocks.filter((item) => item.key === "remark"),
+    },
+  };
+}
+
+function previewFieldValue(block, data, payload) {
+  const filters = payload.filters || {};
+  if (block.key === "title") return reportPrintTitle(data.reportType);
+  if (block.key === "dateRange") return `${filters.startDate || "-"} ~ ${filters.endDate || "-"}`;
+  if (block.key === "summary") return `共 ${data.summary?.totalRows ?? data.rows.length} 行`;
+  if (block.key === "operator") return payload.operator || payload.userId || "admin";
+  if (block.key === "remark") return "当前预览基于现有模板配置生成。";
+  return block.label || block.key || "-";
+}
+
+function buildReportPreviewRows(data) {
+  const [primaryColumn, secondaryColumn, amountColumn] = data.columns || [];
+  return (data.rows || []).slice(0, 8).map((row, index) => ({
+    key: row.orderNo || row.materialCode || `row-${index + 1}`,
+    primary:
+      (primaryColumn?.key ? previewValueLabel(primaryColumn.key, row?.[primaryColumn.key]) : null) ||
+      row?.orderNo ||
+      row?.materialName ||
+      `第 ${index + 1} 行`,
+    secondary:
+      (secondaryColumn?.key
+        ? previewValueLabel(secondaryColumn.key, row?.[secondaryColumn.key])
+        : previewValueLabel("status", row?.status ?? row?.orderType)) || "-",
+    amount:
+      (amountColumn?.key
+        ? previewValueLabel(amountColumn.key, row?.[amountColumn.key])
+        : previewValueLabel("amount", row?.amount ?? row?.totalAmount ?? row?.quantity)) || "-",
+  }));
+}
+
+function buildPreviewTable(data) {
+  const columns = (data.columns || []).slice(0, 5);
+  const rows = (data.rows || []).slice(0, 8).map((row, index) => ({
+    key: row.orderNo || row.materialCode || `preview-${index + 1}`,
+    cells: columns.map((column) => {
+      const value = row?.[column.key];
+      return String(previewValueLabel(column.key, value));
+    }),
+  }));
+  return {
+    columns: columns.map((column) => column.label || column.key),
+    rows,
+  };
+}
+
+function buildReportPreview(data, payload, template) {
+  const normalized = normalizeReportTemplateContent(payload.templateContent || template?.content || {});
+  const pageTitle = normalized.pageConfig?.pageTitle || `${reportPrintTitle(data.reportType)}打印预览`;
+  const fields = [...normalized.layout.header, ...normalized.layout.summary, ...normalized.layout.footer]
+    .slice(0, 6)
+    .map((block) => ({
+      label: block.label || block.key || "Field",
+      value: previewFieldValue(block, data, payload),
+    }));
+
+  return {
+    title: pageTitle,
+    subtitle: `${reportPrintTitle(data.reportType)}打印版式预览`,
+    templateName: payload.templateName || template?.templateName || "系统默认模板",
+    generatedAt: nowISO(),
+    paperSize: payload.paperSize || "A4",
+    orientation: payload.orientation || "portrait",
+    margin: payload.margin || "normal",
+    primaryLabel: data.columns?.[0]?.label || "内容",
+    amountLabel: data.columns?.[2]?.label || data.columns?.[1]?.label || "摘要",
+    fields,
+    rows: buildReportPreviewRows(data),
+    footer: normalized.pageConfig?.footerNote || "当前为打印预览，可继续打印或返回调整模板。",
+    watermark: normalized.pageConfig?.watermark || "",
+    table: buildPreviewTable(data),
+    columns: data.columns,
+    summary: data.summary,
+  };
+}
+
 export async function queryReport(payload = {}) {
   const db = await readDb();
   const data = await buildReportDataset(payload);
+  const operator = payload.operator || payload.userId || "admin";
   const prefKey = `${payload.userId || "default"}::${data.reportType}`;
   db.reportPreferences[prefKey] = {
     reportType: data.reportType,
@@ -641,10 +1001,10 @@ export async function queryReport(payload = {}) {
     updateTime: nowISO()
   };
   await saveDirectReportPreference(payload.userId || 0, data.reportType, data.filters);
-  logReportAction(db, "query", data.reportType, { filters: data.filters, operator: payload.userId || "admin" });
+  logReportAction(db, "query", data.reportType, { filters: data.filters, operator });
   await saveDirectReportLog("query", data.reportType, {
     filters: data.filters,
-    operator: payload.userId || "admin",
+    operator,
   });
   await writeDb(db);
   return data;
@@ -654,11 +1014,12 @@ export async function exportReport(payload = {}) {
   const db = await readDb();
   const data = await buildReportDataset(payload);
   const format = payload.format || "excel";
-  logReportAction(db, "export", data.reportType, { format, operator: payload.userId || "admin", filters: data.filters });
+  const operator = payload.operator || payload.userId || "admin";
+  logReportAction(db, "export", data.reportType, { format, operator, filters: data.filters });
   await saveDirectReportLog("export", data.reportType, {
     format,
     filters: data.filters,
-    operator: payload.userId || "admin",
+    operator,
   });
   await writeDb(db);
   return {
@@ -678,33 +1039,51 @@ export async function printReport(payload = {}) {
   const directTemplates = await listDirectModuleTemplates("report-center");
   const templates = directTemplates || (db.templates["report-center"] || []).filter((item) => item.deleteFlag !== 1);
   const template = templates.find((item) => Number(item.id) === Number(payload.templateId)) || templates.find((item) => item.isDefault === 1) || null;
-  logReportAction(db, "print", data.reportType, { templateId: template?.id || null, operator: payload.userId || "admin", filters: data.filters });
+  const preview = buildReportPreview(data, payload, template);
+  const operator = payload.operator || payload.userId || "admin";
+  logReportAction(db, "print", data.reportType, { templateId: template?.id || null, operator, filters: data.filters });
   await saveDirectReportLog("print", data.reportType, {
     templateId: template?.id || null,
     filters: data.filters,
-    operator: payload.userId || "admin",
+    operator,
   });
   await writeDb(db);
   return {
     reportType: data.reportType,
     printedAt: nowISO(),
     template,
-    preview: {
-      title: data.reportType,
-      columns: data.columns,
-      rows: data.rows.slice(0, 20),
-      summary: data.summary
-    }
+    preview,
   };
+}
+
+function parseReportLogTime(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function filterReportLogsByQuery(logs, query = {}) {
+  const operator = String(query.operator || "").trim().toLowerCase();
+  const startTime = query.startTime ? parseReportLogTime(query.startTime) : null;
+  const endTime = query.endTime ? parseReportLogTime(query.endTime) : null;
+
+  return logs.filter((log) => {
+    if (query.reportType && log.reportType !== query.reportType) return false;
+    if (query.action && log.action !== query.action) return false;
+    if (operator && !String(log.operateUser || log.operator || "").toLowerCase().includes(operator)) {
+      return false;
+    }
+    const operateTime = parseReportLogTime(log.operateTime);
+    if (startTime && operateTime && operateTime < startTime) return false;
+    if (endTime && operateTime && operateTime > endTime) return false;
+    return true;
+  });
 }
 
 export async function getReportLogs(query = {}) {
   const directLogs = await listDirectReportLogs(query);
-  if (directLogs.length) return directLogs;
+  if (directLogs.length) return filterReportLogsByQuery(directLogs, query);
   const db = await readDb();
-  let logs = [...db.reportLogs];
-  if (query.reportType) logs = logs.filter((l) => l.reportType === query.reportType);
-  if (query.action) logs = logs.filter((l) => l.action === query.action);
+  let logs = filterReportLogsByQuery([...db.reportLogs], query);
   return logs.sort((a, b) => String(b.operateTime).localeCompare(String(a.operateTime)));
 }
 
@@ -795,20 +1174,28 @@ export async function runSpecialOperation(moduleKey, operation, payload = {}) {
   if (operation === "batch-generate-periods" && moduleKey === "accounting-periods") {
     const year = Number(payload.year || new Date().getFullYear());
     const generated = [];
+    const skipped = [];
+    const existing = await listRecords(moduleKey, { page: 1, pageSize: 1000 });
+    const existingCodes = new Set((existing.data || []).map((item) => item.code));
     for (let month = 1; month <= 12; month += 1) {
       const periodCode = `${year}${String(month).padStart(2, "0")}`;
+      if (existingCodes.has(periodCode)) {
+        skipped.push(periodCode);
+        continue;
+      }
+      const endDate = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
       generated.push(
         await createDirectModuleRecord(moduleKey, {
           code: periodCode,
           startDate: `${year}-${String(month).padStart(2, "0")}-01`,
-          endDate: `${year}-${String(month).padStart(2, "0")}-28`,
+          endDate,
           status: 1,
           bizStatus: "generated",
           remark: `系统批量生成 ${periodCode}`,
         })
       );
     }
-    return { operation, year, count: generated.length, generated };
+    return { operation, year, count: generated.length, generated, skipped };
   }
 
   const db = await readDb();

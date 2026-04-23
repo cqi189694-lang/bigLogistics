@@ -11,7 +11,7 @@
         </a-row>
         <a-space wrap>
           <a-button type="primary" @click="$emit('query')">查询</a-button>
-          <a-button @click="$emit('create')">新增权限</a-button>
+          <a-button v-if="canCreate" @click="$emit('create')">新增权限</a-button>
         </a-space>
       </a-form>
     </a-card>
@@ -34,10 +34,13 @@
           <template v-else-if="column.key === 'parentName'">
             {{ parentName(record.parentId) }}
           </template>
+          <template v-else-if="column.key === 'updateTime' || column.key === 'createTime'">
+            <span class="datetime-cell">{{ formatDateTime(record[column.dataIndex]) }}</span>
+          </template>
           <template v-else-if="column.key === 'actions'">
             <a-space wrap>
-              <a-button type="link" size="small" @click="$emit('edit', record)">编辑</a-button>
-              <a-button danger type="link" size="small" @click="$emit('remove', record.id)">
+              <a-button v-if="canEdit" type="link" size="small" @click="$emit('edit', record)">编辑</a-button>
+              <a-button v-if="canRemove" danger type="link" size="small" @click="$emit('remove', record.id)">
                 删除
               </a-button>
             </a-space>
@@ -49,6 +52,8 @@
 </template>
 
 <script setup>
+import { formatDateTime } from "../../utils/date";
+
 defineProps({
   filters: { type: Object, required: true },
   columns: { type: Array, default: () => [] },
@@ -56,7 +61,16 @@ defineProps({
   pagination: { type: Object, default: () => ({}) },
   loading: { type: Boolean, default: false },
   parentName: { type: Function, required: true },
+  canCreate: { type: Boolean, default: false },
+  canEdit: { type: Boolean, default: false },
+  canRemove: { type: Boolean, default: false },
 });
 
 defineEmits(["query", "create", "table-change", "edit", "remove"]);
 </script>
+
+<style scoped>
+.datetime-cell {
+  white-space: nowrap;
+}
+</style>

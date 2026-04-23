@@ -78,6 +78,7 @@ export function initModels() {
   const models = {};
   models.SysOrg = defineSysOrg(sequelize);//创建了一张Org表
   models.SysUser = defineSysUser(sequelize);
+  models.SysUser = defineSysUser(sequelize);
   models.SysRole = defineSysRole(sequelize);
   models.SysPermission = defineSysPermission(sequelize);
   models.SysUserRole = defineSysUserRole(sequelize);

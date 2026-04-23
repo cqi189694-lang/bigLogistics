@@ -1,12 +1,8 @@
+import { masterDataModulePermissions } from "./masterDataPermissions";
+
 const statusOptions = [
   { label: "启用", value: 1 },
   { label: "禁用", value: 0 },
-];
-
-const supplyModeOptions = [
-  { label: "一对一", value: "1对1" },
-  { label: "一对多", value: "1对多" },
-  { label: "多对一", value: "多对1" },
 ];
 
 const warehouseLevelOptions = [
@@ -46,6 +42,7 @@ function createEnterprisePage(title, description, enterpriseType) {
     title,
     description,
     moduleKey: "enterprise-dict",
+    permissions: masterDataModulePermissions["enterprise-dict"],
     kind: "list",
     fixedFilters: { enterpriseType },
     prdPatterns: ["列表页", "导入页", "模板设计", "打印/导出"],
@@ -112,6 +109,7 @@ export const masterDataPageConfigs = {
     title: "物资分类",
     description: "按 PRD 的左树右表结构展示分类层级、详情列表与新增编辑能力。",
     moduleKey: "material-categories",
+    permissions: masterDataModulePermissions["material-categories"],
     kind: "tree",
     prdPatterns: ["左树右表", "层级联动", "上级分类过滤"],
     createLabel: "新增分类",
@@ -151,6 +149,7 @@ export const masterDataPageConfigs = {
     title: "物资档案",
     description: "按 PRD 独立展示物资列表、克隆、模板导入与打印模板设计能力。",
     moduleKey: "material-master",
+    permissions: masterDataModulePermissions["material-master"],
     kind: "list",
     prdPatterns: ["列表页", "克隆", "导入页", "模板设计"],
     createLabel: "新增物资",
@@ -200,11 +199,13 @@ export const masterDataPageConfigs = {
     title: "物资供货目录",
     description: "按 PRD 提供供应商与物资关系维护页面，支持供应商、物资搜索与批量启停用。",
     moduleKey: "material-supplier-catalog",
+    permissions: masterDataModulePermissions["material-supplier-catalog"],
     kind: "list",
     prdPatterns: ["查询 + 列表 + 简表单", "批量启停用"],
     createLabel: "新增供货关系",
     editLabel: "编辑供货关系",
-    actionDescription: "供应商与物资都支持搜索选择，供货关系支持批量启停用。",
+    actionDescription: "供应商与物资都支持搜索选择，系统会自动识别一对一 / 一对多 / 多对一模式，供货关系支持批量启停用。",
+    allowEdit: false,
     allowBatchToggle: true,
     allowRowStatus: true,
     supportKeys: ["enterprise-dict", "material-master"],
@@ -226,7 +227,6 @@ export const masterDataPageConfigs = {
     formFields: [
       { key: "supplierCode", label: "供应商", type: "select", required: true, optionsKey: "supplierOptions" },
       { key: "materialCode", label: "物资档案", type: "select", required: true, optionsKey: "materialOptions" },
-      { key: "supplyMode", label: "供货模式", type: "select", required: true, options: supplyModeOptions },
       { key: "remark", label: "备注", type: "textarea", span: 24 },
     ],
   },
@@ -234,6 +234,7 @@ export const masterDataPageConfigs = {
     title: "库房档案",
     description: "按 PRD 的配置型页面维护库房基础属性、级别、月结方式与库管员。",
     moduleKey: "warehouse-archives",
+    permissions: masterDataModulePermissions["warehouse-archives"],
     kind: "list",
     prdPatterns: ["查询 + 列表 + 表单", "导出/打印"],
     createLabel: "新增库房",
@@ -275,6 +276,7 @@ export const masterDataPageConfigs = {
     title: "基础字典",
     description: "按 PRD 拆成字典类型切换、字典项列表与编辑能力，突出系统预置与自定义区分。",
     moduleKey: "base-dictionaries",
+    permissions: masterDataModulePermissions["base-dictionaries"],
     kind: "list",
     prdPatterns: ["分类切换 + 列表 + 表单", "系统预置 / 自定义"],
     createLabel: "新增字典项",
@@ -316,6 +318,7 @@ export const masterDataPageConfigs = {
         tabLabel: "库存期初维护",
         title: "库存期初维护",
         moduleKey: "inventory-opening",
+        permissions: masterDataModulePermissions["inventory-opening"],
         kind: "list",
         prdPatterns: ["模板导入", "配置页"],
         createLabel: "新增期初记录",
@@ -358,6 +361,7 @@ export const masterDataPageConfigs = {
         tabLabel: "会计期间维护",
         title: "会计期间维护",
         moduleKey: "accounting-periods",
+        permissions: masterDataModulePermissions["accounting-periods"],
         kind: "list",
         prdPatterns: ["配置页", "批量生成期间"],
         createLabel: "新增期间",
@@ -392,6 +396,7 @@ export const masterDataPageConfigs = {
         tabLabel: "业务单据号规则",
         title: "业务单据号规则",
         moduleKey: "document-number-rules",
+        permissions: masterDataModulePermissions["document-number-rules"],
         kind: "list",
         prdPatterns: ["配置页", "编号预览"],
         createLabel: "新增规则",

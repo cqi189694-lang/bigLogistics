@@ -8,7 +8,7 @@
           </a-form-item>
           <a-space wrap style="margin-bottom: 16px">
             <a-button type="primary" @click="$emit('query')">查询</a-button>
-            <a-button @click="$emit('create')">新增组织</a-button>
+            <a-button v-if="canCreate" @click="$emit('create')">新增组织</a-button>
           </a-space>
         </a-form>
 
@@ -39,8 +39,10 @@
               </template>
               <template v-else-if="column.key === 'actions'">
                 <a-space wrap>
-                  <a-button type="link" size="small" @click="$emit('edit', record)">编辑</a-button>
-                  <a-button danger type="link" size="small" @click="$emit('remove', record.id)">
+                  <a-button v-if="canEdit" type="link" size="small" @click="$emit('edit', record)">
+                    编辑
+                  </a-button>
+                  <a-button v-if="canDelete" danger type="link" size="small" @click="$emit('remove', record.id)">
                     删除
                   </a-button>
                 </a-space>
@@ -92,6 +94,9 @@ defineProps({
   selectedOrgName: { type: String, default: "" },
   relatedUsers: { type: Array, default: () => [] },
   relatedColumns: { type: Array, default: () => [] },
+  canCreate: { type: Boolean, default: false },
+  canEdit: { type: Boolean, default: false },
+  canDelete: { type: Boolean, default: false },
 });
 
 defineEmits(["query", "create", "select", "table-change", "edit", "remove"]);

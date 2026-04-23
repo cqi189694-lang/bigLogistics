@@ -11,6 +11,7 @@ import {
   getOrderDetail,
   getPrintTemplates,
   getOrderTimeline,
+  deleteWarningRecord,
   handleWarningRecord,
   listOrders,
   listCheckReports,
@@ -71,7 +72,7 @@ export async function saveModuleWorkflowController(req, res, next) {
 
 export async function createOrderController(req, res, next) {
   try {
-    res.status(201).json(success(await createOrder(req.params.moduleKey, req.body), "created"));
+    res.status(201).json(success(await createOrder(req.params.moduleKey, req.body, req.currentUser), "created"));
   } catch (error) {
     next(error);
   }
@@ -79,7 +80,7 @@ export async function createOrderController(req, res, next) {
 
 export async function updateOrderController(req, res, next) {
   try {
-    res.json(success(await updateOrder(req.params.moduleKey, req.params.id, req.body), "updated"));
+    res.json(success(await updateOrder(req.params.moduleKey, req.params.id, req.body, req.currentUser), "updated"));
   } catch (error) {
     next(error);
   }
@@ -87,7 +88,7 @@ export async function updateOrderController(req, res, next) {
 
 export async function deleteOrderController(req, res, next) {
   try {
-    res.json(success(await deleteOrder(req.params.moduleKey, req.params.id), "deleted"));
+    res.json(success(await deleteOrder(req.params.moduleKey, req.params.id, req.currentUser), "deleted"));
   } catch (error) {
     next(error);
   }
@@ -95,7 +96,7 @@ export async function deleteOrderController(req, res, next) {
 
 export async function submitOrderController(req, res, next) {
   try {
-    res.json(success(await submitOrder(req.params.moduleKey, req.params.id, req.body), "submitted"));
+    res.json(success(await submitOrder(req.params.moduleKey, req.params.id, req.body, req.currentUser), "submitted"));
   } catch (error) {
     next(error);
   }
@@ -103,7 +104,7 @@ export async function submitOrderController(req, res, next) {
 
 export async function approveOrderController(req, res, next) {
   try {
-    res.json(success(await approveOrder(req.params.moduleKey, req.params.id, req.body), "approved"));
+    res.json(success(await approveOrder(req.params.moduleKey, req.params.id, req.body, req.currentUser), "approved"));
   } catch (error) {
     next(error);
   }
@@ -111,7 +112,7 @@ export async function approveOrderController(req, res, next) {
 
 export async function rejectOrderController(req, res, next) {
   try {
-    res.json(success(await rejectOrder(req.params.moduleKey, req.params.id, req.body), "rejected"));
+    res.json(success(await rejectOrder(req.params.moduleKey, req.params.id, req.body, req.currentUser), "rejected"));
   } catch (error) {
     next(error);
   }
@@ -213,6 +214,14 @@ export async function handleWarningRecordController(req, res, next) {
   }
 }
 
+export async function deleteWarningRecordController(req, res, next) {
+  try {
+    res.json(success(await deleteWarningRecord(req.params.id), "warning deleted"));
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function runOneClickCheckController(req, res, next) {
   try {
     res.json(success(await runOneClickCheck(req.body), "check completed"));
@@ -231,7 +240,7 @@ export async function listCheckReportsController(req, res, next) {
 
 export async function runMonthlyActionController(req, res, next) {
   try {
-    res.json(success(await runMonthlyAction(req.body), "monthly action completed"));
+    res.json(success(await runMonthlyAction(req.body, req.currentUser), "monthly action completed"));
   } catch (error) {
     next(error);
   }

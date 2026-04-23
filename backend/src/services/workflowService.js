@@ -1,7 +1,7 @@
 import models from "../models/index.js";
 import { HttpError } from "../utils/httpError.js";
 
-const { AppWorkflowNode } = models;
+const { AppWorkflowNode, SysUser } = models;
 
 function now() {
   return new Date();
@@ -16,11 +16,31 @@ function groupWorkflowRows(rows) {
       name: row.node_name,
       approvers: [],
       mode: row.approval_mode || "serial",
+      approvalTimeLimit: row.approval_time_limit == null ? null : Number(row.approval_time_limit),
     };
     current.approvers.push(row.approver);
     groups.set(key, current);
   }
   return Array.from(groups.values()).sort((a, b) => a.node - b.node);
+}
+
+async function assertApproversExist(approvers) {
+  const uniqueApprovers = [...new Set(approvers.map((item) => String(item || "").trim()).filter(Boolean))];
+  if (!uniqueApprovers.length) return;
+
+  const users = await SysUser.findAll({
+    where: {
+      username: uniqueApprovers,
+      status: 1,
+      delete_flag: 0,
+    },
+  });
+  const validNames = new Set(users.map((user) => user.username));
+  const missingNames = uniqueApprovers.filter((name) => !validNames.has(name));
+
+  if (missingNames.length) {
+    throw new HttpError(400, `审批人账号不存在或已停用：${missingNames.join(", ")}`);
+  }
 }
 
 export async function getWorkflow(scope, moduleKey) {
@@ -56,14 +76,11 @@ export async function saveWorkflow(scope, moduleKey, workflow) {
     throw new HttpError(400, "Workflow cannot be empty");
   }
 
-  await AppWorkflowNode.destroy({
-    where: { scope, module_key: moduleKey },
-  });
-
   const rows = workflow.flatMap((node, index) => {
     const nodeOrder = Number(node.node || index + 1);
     const nodeName = String(node.name || "").trim();
     const approvalMode = node.mode === "parallel" ? "parallel" : "serial";
+    const approvalTimeLimit = Number(node.approvalTimeLimit);
     const approvers = Array.isArray(node.approvers)
       ? node.approvers.map((item) => String(item || "").trim()).filter(Boolean)
       : [];
@@ -74,6 +91,9 @@ export async function saveWorkflow(scope, moduleKey, workflow) {
     if (!approvers.length) {
       throw new HttpError(400, "Workflow approvers cannot be empty");
     }
+    if (node.approvalTimeLimit != null && (!Number.isInteger(approvalTimeLimit) || approvalTimeLimit <= 0)) {
+      throw new HttpError(400, "Workflow approval time limit must be a positive integer");
+    }
 
     return approvers.map((approver) => ({
       scope,
@@ -82,11 +102,18 @@ export async function saveWorkflow(scope, moduleKey, workflow) {
       node_name: nodeName,
       approver,
       approval_mode: approvalMode,
+      approval_time_limit: node.approvalTimeLimit == null ? null : approvalTimeLimit,
       enabled: 1,
       create_time: now(),
       update_time: now(),
       delete_flag: 0,
     }));
+  });
+
+  await assertApproversExist(rows.map((row) => row.approver));
+
+  await AppWorkflowNode.destroy({
+    where: { scope, module_key: moduleKey },
   });
 
   await AppWorkflowNode.bulkCreate(rows);

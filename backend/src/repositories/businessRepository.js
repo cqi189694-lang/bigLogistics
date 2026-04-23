@@ -409,40 +409,96 @@ function nextId(items) {
   return Math.max(...items.map((item) => Number(item.id) || 0)) + 1;
 }
 
+function normalizeApprovalResult(value) {
+  return value === "approved" || value === "rejected" ? value : "";
+}
+
+function resolveApprovalNodeState(node) {
+  const approverStatuses = Array.isArray(node.approverStatuses) ? node.approverStatuses : [];
+  const approvedStatuses = approverStatuses.filter((item) => item.approvalResult === "approved");
+  const rejectedStatus = approverStatuses.find((item) => item.approvalResult === "rejected") || null;
+
+  node.approvers = approverStatuses.map((item) => item.approver);
+  node.pendingApprovers = approverStatuses.filter((item) => !item.approvalResult).map((item) => item.approver);
+  node.active = 0;
+
+  if (rejectedStatus) {
+    node.approvalResult = "rejected";
+    node.rejectReason = rejectedStatus.rejectReason || "";
+    node.approvalTime = rejectedStatus.approvalTime || "";
+    node.actor = rejectedStatus.actor || rejectedStatus.approver || "";
+    return node;
+  }
+
+  const approved =
+    node.approvalMode === "parallel"
+      ? approverStatuses.length > 0 && approvedStatuses.length === approverStatuses.length
+      : approvedStatuses.length > 0;
+
+  if (approved) {
+    const lastApproved = approvedStatuses
+      .slice()
+      .sort((a, b) => new Date(a.approvalTime || 0).getTime() - new Date(b.approvalTime || 0).getTime())
+      .pop();
+    node.approvalResult = "approved";
+    node.rejectReason = "";
+    node.approvalTime = lastApproved?.approvalTime || "";
+    node.actor = lastApproved?.actor || lastApproved?.approver || "";
+    return node;
+  }
+
+  node.approvalResult = "";
+  node.rejectReason = "";
+  node.approvalTime = "";
+  node.actor = "";
+  return node;
+}
+
 function groupApprovals(rows) {
   const grouped = new Map();
   for (const row of rows) {
-    const key = `${row.approval_node}`;
-    const current = grouped.get(key) || {
+    const nodeOrder = Number(row.node_order);
+    const legacyNodeOrder = Number(row.approval_node);
+    const resolvedNodeOrder = Number.isFinite(nodeOrder) && nodeOrder > 0
+      ? nodeOrder
+      : Number.isFinite(legacyNodeOrder) && legacyNodeOrder > 0
+        ? legacyNodeOrder
+        : 0;
+    const groupKey = resolvedNodeOrder > 0
+      ? `order:${resolvedNodeOrder}`
+      : `legacy:${row.approval_node}`;
+    const current = grouped.get(groupKey) || {
       id: row.id,
-      approvalNode: Number(row.approval_node),
-      nodeName: String(row.approval_node),
+      approvalNode: resolvedNodeOrder,
+      nodeName: row.node_name || String(row.approval_node || ""),
       approvers: [],
-      approvalMode: "serial",
+      approverStatuses: [],
+      pendingApprovers: [],
+      approvalMode: row.approval_mode || "serial",
+      approvalTimeLimit: row.approval_time_limit == null ? null : Number(row.approval_time_limit),
       approvalResult: "",
       rejectReason: "",
       approvalTime: "",
       active: 0,
       actor: "",
+      sortOrder: resolvedNodeOrder > 0 ? resolvedNodeOrder : Number(row.id || 0),
     };
-    current.approvers.push(row.approver);
-    if (row.approval_result === "rejected") {
-      current.approvalResult = "rejected";
-      current.rejectReason = row.reject_reason || "";
-      current.approvalTime = toIso(row.approval_time);
-      current.actor = row.approver;
-    } else if (row.approval_result === "approved") {
-      current.approvalResult = "approved";
-      current.approvalTime = toIso(row.approval_time);
-      current.actor = row.approver;
-    }
-    grouped.set(key, current);
+    current.approverStatuses.push({
+      approver: row.approver,
+      approvalResult: normalizeApprovalResult(row.approval_result),
+      rejectReason: row.reject_reason || "",
+      approvalTime: toIso(row.approval_time),
+      actor: normalizeApprovalResult(row.approval_result) ? row.approver : "",
+    });
+    grouped.set(groupKey, current);
   }
 
-  const values = Array.from(grouped.values()).sort((a, b) => a.approvalNode - b.approvalNode);
+  const values = Array.from(grouped.values())
+    .map((item) => resolveApprovalNodeState(item))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
   const nextPending = values.find((item) => !item.approvalResult);
   if (nextPending) nextPending.active = 1;
-  return values;
+  return values.map(({ sortOrder, ...item }) => item);
 }
 
 function mapInventoryLogs(rows) {

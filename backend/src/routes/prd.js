@@ -1,44 +1,103 @@
-﻿import { Router } from "express";
+import { Router } from "express";
 import * as ctrl from "../controllers/prdController.js";
+import { requireAuth, requirePermission } from "../middleware/requirePermission.js";
+import { masterDataModulePermissions } from "../config/masterDataPermissions.js";
 
 const router = Router();
 
+const systemModulePermissions = {
+  users: ["sys:user:view", "sys:permission:assign"],
+  organizations: ["sys:org:manage", "sys:permission:assign"],
+  roles: ["sys:role:manage", "sys:permission:assign"],
+  permissions: ["sys:permission:assign"],
+};
+
+const warehouseModules = new Set([
+  "requisitions",
+  "stock-in-orders",
+  "stock-out-orders",
+  "stock-check-orders",
+  "return-orders",
+  "loss-orders",
+  "overflow-orders",
+  "warehouse-operations",
+  "stock-warning-records",
+]);
+
+function isReadOnlyModuleRequest(req) {
+  const method = String(req.method || "").toUpperCase();
+  const path = req.path || req.originalUrl || "";
+
+  if (method === "GET") {
+    if (/\/templates$/.test(path)) return false;
+    return true;
+  }
+
+  return method === "POST" && /\/print$/.test(path);
+}
+
+function modulePermission(req, res, next) {
+  const moduleKey = req.params.moduleKey;
+  const masterPermission = masterDataModulePermissions[moduleKey];
+  const permissionCodes =
+    systemModulePermissions[moduleKey] ||
+    (moduleKey === "report-center" ? ["sys:report:manage"] : null) ||
+    (moduleKey === "purchase-orders" ? ["sys:data:warehouse:wh01"] : null) ||
+    (masterPermission
+      ? isReadOnlyModuleRequest(req)
+        ? [masterPermission.view, masterPermission.manage]
+        : [masterPermission.manage]
+      : null) ||
+    (warehouseModules.has(moduleKey) ? ["sys:data:warehouse:wh01"] : null);
+
+  if (!permissionCodes) {
+    const error = new Error("未配置模块权限，拒绝访问");
+    error.status = 403;
+    next(error);
+    return;
+  }
+
+  return requirePermission(permissionCodes)(req, res, next);
+}
+
+router.use(requireAuth());
+
 router.get("/modules", ctrl.getModules);
 
-router.get("/:moduleKey/records", ctrl.listRecords);
-router.get("/:moduleKey/records/:id", ctrl.getRecord);
-router.post("/:moduleKey/records", ctrl.createRecord);
-router.put("/:moduleKey/records/:id", ctrl.updateRecord);
-router.delete("/:moduleKey/records/:id", ctrl.deleteRecord);
+router.post("/report-center/query", requirePermission("sys:report:manage"), ctrl.reportQuery);
+router.post("/report-center/export", requirePermission("sys:report:manage"), ctrl.reportExport);
+router.post("/report-center/print", requirePermission("sys:report:manage"), ctrl.reportPrint);
+router.get("/report-center/logs", requirePermission("sys:report:manage"), ctrl.reportLogs);
+router.get("/report-center/preference", requirePermission("sys:report:manage"), ctrl.reportPreference);
 
-router.patch("/:moduleKey/records/:id/enable", ctrl.enableRecord);
-router.patch("/:moduleKey/records/:id/disable", ctrl.disableRecord);
-router.patch("/:moduleKey/records/:id/submit", ctrl.submitRecord);
-router.patch("/:moduleKey/records/:id/approve", ctrl.approveRecord);
-router.patch("/:moduleKey/records/:id/reject", ctrl.rejectRecord);
+router.get("/warehouse-operations/one-click-check", requirePermission("sys:data:warehouse:wh01"), ctrl.oneClickCheck);
+router.post("/warehouse-operations/warning-scan", requirePermission("sys:data:warehouse:wh01"), ctrl.stockWarningScan);
 
-router.patch("/users/records/:id/reset-password", ctrl.resetPassword);
+router.patch("/users/records/:id/reset-password", requirePermission("sys:user:reset-password"), ctrl.resetPassword);
 
-router.get("/:moduleKey/export", ctrl.exportData);
-router.post("/:moduleKey/print", ctrl.printData);
+router.get("/:moduleKey/records", modulePermission, ctrl.listRecords);
+router.get("/:moduleKey/records/:id", modulePermission, ctrl.getRecord);
+router.post("/:moduleKey/records", modulePermission, ctrl.createRecord);
+router.put("/:moduleKey/records/:id", modulePermission, ctrl.updateRecord);
+router.delete("/:moduleKey/records/:id", modulePermission, ctrl.deleteRecord);
 
-router.get("/:moduleKey/templates", ctrl.listTemplates);
-router.post("/:moduleKey/templates", ctrl.createTemplate);
-router.put("/:moduleKey/templates/:templateId", ctrl.updateTemplate);
-router.delete("/:moduleKey/templates/:templateId", ctrl.deleteTemplate);
-router.patch("/:moduleKey/templates/:templateId/default", ctrl.setDefaultTemplate);
+router.patch("/:moduleKey/records/:id/enable", modulePermission, ctrl.enableRecord);
+router.patch("/:moduleKey/records/:id/disable", modulePermission, ctrl.disableRecord);
+router.patch("/:moduleKey/records/:id/submit", modulePermission, ctrl.submitRecord);
+router.patch("/:moduleKey/records/:id/approve", modulePermission, ctrl.approveRecord);
+router.patch("/:moduleKey/records/:id/reject", modulePermission, ctrl.rejectRecord);
 
-router.get("/:moduleKey/workflow", ctrl.getWorkflow);
-router.put("/:moduleKey/workflow", ctrl.setWorkflow);
-router.post("/:moduleKey/operations/:operation", ctrl.specialOperation);
+router.get("/:moduleKey/export", modulePermission, ctrl.exportData);
+router.post("/:moduleKey/print", modulePermission, ctrl.printData);
 
-router.post("/report-center/query", ctrl.reportQuery);
-router.post("/report-center/export", ctrl.reportExport);
-router.post("/report-center/print", ctrl.reportPrint);
-router.get("/report-center/logs", ctrl.reportLogs);
-router.get("/report-center/preference", ctrl.reportPreference);
+router.get("/:moduleKey/templates", modulePermission, ctrl.listTemplates);
+router.post("/:moduleKey/templates", modulePermission, ctrl.createTemplate);
+router.put("/:moduleKey/templates/:templateId", modulePermission, ctrl.updateTemplate);
+router.delete("/:moduleKey/templates/:templateId", modulePermission, ctrl.deleteTemplate);
+router.patch("/:moduleKey/templates/:templateId/default", modulePermission, ctrl.setDefaultTemplate);
 
-router.get("/warehouse-operations/one-click-check", ctrl.oneClickCheck);
-router.post("/warehouse-operations/warning-scan", ctrl.stockWarningScan);
+router.get("/:moduleKey/workflow", modulePermission, ctrl.getWorkflow);
+router.put("/:moduleKey/workflow", requirePermission("sys:permission:assign"), ctrl.setWorkflow);
+router.post("/:moduleKey/operations/:operation", modulePermission, ctrl.specialOperation);
 
 export default router;

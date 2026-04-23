@@ -5,6 +5,7 @@ import { listWorkflowMap } from "./workflowService.js";
 
 const {
   MaterialArchive,
+  MaterialCategory,
   EnterpriseArchive,
   FirstWarehouseArchive,
   StockWarningConfig,
@@ -456,16 +457,34 @@ const orderSpecs = {
 function normalizeApprovalRows(approvals = [], createTime) {
   const fallbackCreateTime = createTime ? new Date(createTime) : now();
   return approvals.flatMap((approval) => {
-    const approvers = Array.isArray(approval.approvers) && approval.approvers.length
-      ? approval.approvers
-      : [approval.actor || "system"];
+    const nodeOrder = Number(approval.approvalNode || approval.node || 0);
+    const approverStatuses =
+      Array.isArray(approval.approverStatuses) && approval.approverStatuses.length
+        ? approval.approverStatuses
+        : (Array.isArray(approval.approvers) && approval.approvers.length
+            ? approval.approvers
+            : [approval.actor || "system"]).map((approver) => ({
+              approver,
+              approvalResult: approval.approvalResult || "",
+              rejectReason: approval.rejectReason || "",
+              approvalTime: approval.approvalTime || "",
+            }));
 
-    return approvers.map((approver) => ({
-      approval_node: String(approval.nodeName || approval.approvalNode || ""),
-      approver: String(approval.actor && approval.approvalResult === "approved" ? approval.actor : approver || "system"),
-      approval_result: approval.approvalResult || "pending",
-      reject_reason: approval.rejectReason || null,
-      approval_time: approval.approvalTime ? new Date(approval.approvalTime) : null,
+    const approvalTimeLimit = Number(approval.approvalTimeLimit);
+
+    return approverStatuses.map((item) => ({
+      approval_node: String(Number.isFinite(nodeOrder) && nodeOrder > 0 ? nodeOrder : approval.nodeName || approval.approvalNode || ""),
+      node_order: Number.isFinite(nodeOrder) && nodeOrder > 0 ? nodeOrder : null,
+      node_name: String(approval.nodeName || approval.name || approval.approvalNode || ""),
+      approver: String(item.approver || "system"),
+      approval_mode: approval.approvalMode || approval.mode || "serial",
+      approval_time_limit:
+        approval.approvalTimeLimit == null || approval.approvalTimeLimit === "" || !Number.isFinite(approvalTimeLimit)
+          ? null
+          : approvalTimeLimit,
+      approval_result: item.approvalResult || "pending",
+      reject_reason: item.rejectReason || null,
+      approval_time: item.approvalTime ? new Date(item.approvalTime) : null,
       create_time: fallbackCreateTime,
     }));
   });
@@ -540,9 +559,27 @@ async function getMaterialByCode(code) {
 }
 
 async function getWarehouseByCode(code) {
-  return FirstWarehouseArchive.findOne({
+  const row = await FirstWarehouseArchive.findOne({
     where: { warehouse_code: code, delete_flag: 0 },
   });
+  return ensureWarehouseSealState(row);
+}
+
+async function ensureWarehouseSealState(row) {
+  if (
+    row &&
+    row.warehouse_status === "sealed" &&
+    row.seal_end_time &&
+    new Date(row.seal_end_time).getTime() <= now().getTime()
+  ) {
+    await row.update({
+      warehouse_status: "normal",
+      seal_end_time: null,
+      update_time: now(),
+    });
+    await appendBusinessLog("autoUnseal", "warehouse", row.id, `${row.warehouse_code}:auto-unseal`, "system");
+  }
+  return row;
 }
 
 function mapWarningConfig(row) {
@@ -683,7 +720,11 @@ export async function getBusinessOverviewDirect() {
     warningCount,
     workflows,
   ] = await Promise.all([
-    MaterialArchive.findAll({ where: { delete_flag: 0 }, order: [["id", "DESC"]] }),
+    MaterialArchive.findAll({
+      where: { delete_flag: 0 },
+      include: [{ model: MaterialCategory, as: "category", attributes: ["id", "category_name"], required: false }],
+      order: [["id", "DESC"]],
+    }),
     EnterpriseArchive.findAll({ where: { delete_flag: 0, enterprise_type: "supplier" }, order: [["id", "DESC"]] }),
     FirstWarehouseArchive.findAll({ where: { delete_flag: 0 }, order: [["id", "DESC"]] }),
     ProcurementOrder.count({ where: { delete_flag: 0 } }),
@@ -714,6 +755,7 @@ export async function getBusinessOverviewDirect() {
       stockAmount: 0,
       isStocked: 1,
       category: item.category_id,
+      categoryName: item.category?.category_name || "",
     })),
     suppliers: suppliers.map((item) => ({
       code: item.enterprise_code,
@@ -721,7 +763,7 @@ export async function getBusinessOverviewDirect() {
       contactInfo: item.contact_phone || "",
       enabled: item.status,
     })),
-    warehouses: warehouses.map((item) => ({
+    warehouses: (await Promise.all(warehouses.map((item) => ensureWarehouseSealState(item)))).map((item) => ({
       code: item.warehouse_code,
       name: item.warehouse_name,
       manager: item.manager_user_id,
@@ -883,6 +925,20 @@ export async function handleWarningRecordDirect(id, payload = {}) {
   return mapWarningRecord(row);
 }
 
+export async function deleteWarningRecordDirect(id) {
+  const row = await StockWarningRecord.findOne({ where: { id: Number(id) } });
+  if (!row) throw new HttpError(404, "Warning record not found");
+  await row.destroy();
+  await appendBusinessLog(
+    "deleteWarningRecord",
+    "warehouse",
+    row.id,
+    `${row.material_code}:${row.warehouse_code}`,
+    "system"
+  );
+  return { id: row.id };
+}
+
 export async function runOneClickCheckDirect(payload = {}) {
   const month = String(payload.month || "").trim();
   const issues = await buildPendingIssues(month);
@@ -910,11 +966,14 @@ export async function listCheckReportsDirect() {
   return rows.map(mapCheckReport);
 }
 
-export async function runMonthlyActionDirect(payload = {}) {
+export async function runMonthlyActionDirect(payload = {}, currentUser = null) {
   const warehouseCode = normalizeText(payload.warehouseCode, 20, "Warehouse code", true);
   const action = normalizeText(payload.action, 20, "Monthly action", true);
   const actor = payload.actor || "system";
   const month = normalizeText(payload.month, 7, "Month");
+  const isSuperAdmin = Boolean(
+    currentUser?.roles?.some((role) => Number(role.id) === 1)
+  );
 
   const warehouse = await getWarehouseByCode(warehouseCode);
   if (!warehouse) throw new HttpError(400, "Warehouse is invalid or disabled");
@@ -922,6 +981,9 @@ export async function runMonthlyActionDirect(payload = {}) {
   const openIssues = await buildPendingIssues(month);
   if (["preClose", "close"].includes(action) && openIssues.length) {
     throw new HttpError(400, `There are unfinished business records, ${action} is not allowed`);
+  }
+  if (action === "reverse" && !isSuperAdmin) {
+    throw new HttpError(403, "Only super admin can reverse monthly close");
   }
 
   if (action === "preClose") {

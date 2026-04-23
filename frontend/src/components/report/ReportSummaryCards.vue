@@ -12,7 +12,7 @@
     </a-card>
     <a-card :bordered="false" class="metric-card">
       <div class="metric-label">生成时间</div>
-      <div class="metric-value">{{ summary.generatedAt || "-" }}</div>
+      <div class="metric-value">{{ formatDateTime(summary.generatedAt) }}</div>
       <div class="page-description">查询后同步回填统计信息</div>
     </a-card>
     <a-card :bordered="false" class="metric-card">
@@ -24,6 +24,8 @@
 </template>
 
 <script setup>
+import { formatDateTime } from "../../utils/date";
+
 defineProps({
   activeReportLabel: {
     type: String,

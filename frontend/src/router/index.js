@@ -2,11 +2,21 @@ import { createRouter, createWebHistory } from "vue-router";
 import DashboardPage from "../pages/DashboardPage.vue";
 import MasterDataPage from "../pages/MasterDataPage.vue";
 import OperationsPage from "../pages/OperationsPage.vue";
+import ProfilePage from "../pages/ProfilePage.vue";
 import ReportCenterPage from "../pages/ReportCenterPage.vue";
 import UserPage from "../pages/UserPage.vue";
 
 const routes = [
   { path: "/", redirect: "/home/dashboard" },
+  {
+    path: "/profile",
+    name: "profile",
+    component: ProfilePage,
+    meta: {
+      section: "profile",
+      title: "个人中心",
+    },
+  },
   {
     path: "/home/dashboard",
     name: "home-dashboard",
@@ -44,18 +54,27 @@ const routes = [
     meta: {
       section: "system",
       title: "权限管理",
-      subtitle: "围绕角色定义与权限分配完成系统权限控制",
+      subtitle: "维护权限目录、层级关系并处理用户权限分配",
     },
   },
   {
     path: "/system/roles",
-    redirect: "/system/permissions",
+    name: "system-roles",
+    component: UserPage,
+    meta: {
+      section: "system",
+      title: "角色管理",
+      subtitle: "维护角色定义、角色描述和权限范围",
+    },
   },
   {
     path: "/system/logs",
-    redirect: {
-      path: "/system/permissions",
-      query: { panel: "logs" },
+    name: "system-logs",
+    component: UserPage,
+    meta: {
+      section: "system",
+      title: "操作日志",
+      subtitle: "查询系统管理关键操作并按人、类型、时间追溯",
     },
   },
   {
@@ -74,8 +93,8 @@ const routes = [
     component: MasterDataPage,
     meta: {
       section: "master-data",
-      title: "生产厂商管理",
-      subtitle: "维护生产厂商档案、导入、导出与打印模板能力",
+      title: "生产厂家管理",
+      subtitle: "维护生产厂家档案、导入、导出与打印模板能力",
     },
   },
   {
@@ -134,7 +153,7 @@ const routes = [
     component: MasterDataPage,
     meta: {
       section: "master-data",
-      title: "库存期字典",
+      title: "库存期间设置",
       subtitle: "维护期初数据、会计期间与单据号规则配置",
     },
   },
@@ -259,13 +278,23 @@ const routes = [
     },
   },
   {
+    path: "/reports/query",
+    name: "reports-query",
+    component: ReportCenterPage,
+    meta: {
+      section: "reports",
+      title: "报表查询",
+      subtitle: "用于兼容旧入口，统一承载报表查询能力",
+    },
+  },
+  {
     path: "/reports/financial",
     name: "reports-financial",
     component: ReportCenterPage,
     meta: {
       section: "reports",
       title: "财务类报表",
-      subtitle: "查看财务类报表、筛选统计、导出与打印预览",
+      subtitle: "聚合进销存、入库、出库、暂估与发票类财务报表",
     },
   },
   {
@@ -275,7 +304,7 @@ const routes = [
     meta: {
       section: "reports",
       title: "库存类报表",
-      subtitle: "查看库存类报表、筛选统计、导出与打印预览",
+      subtitle: "聚合库存现存量、台账、出入库流水与明细报表",
     },
   },
   {
@@ -285,7 +314,7 @@ const routes = [
     meta: {
       section: "reports",
       title: "模板设计",
-      subtitle: "设计报表打印模板、调整布局属性与默认模板设置",
+      subtitle: "通过字段组件区、编辑区和属性区完成模板设计",
     },
   },
   {
@@ -295,7 +324,7 @@ const routes = [
     meta: {
       section: "reports",
       title: "模板管理",
-      subtitle: "查看模板列表、编辑删除模板并维护默认模板",
+      subtitle: "报表模板列表、默认模板设置与设计器入口",
     },
   },
   {
@@ -305,7 +334,7 @@ const routes = [
     meta: {
       section: "reports",
       title: "报表操作日志",
-      subtitle: "查看查询、导出、打印及模板相关操作日志",
+      subtitle: "查看查询、导出、打印及模板操作日志",
     },
   },
 ];

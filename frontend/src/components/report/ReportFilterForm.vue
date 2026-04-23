@@ -2,44 +2,116 @@
   <a-card :bordered="false" class="page-card query-card">
     <div class="page-toolbar" style="margin-bottom: 8px">
       <div>
-        <h2 class="page-title">报表查询与展示区</h2>
-        <p class="page-description">
-          使用统一查询表单、分页表格、导出打印弹窗和模板管理，贴合 PRD 的报表中心布局。
-        </p>
+        <h2 class="page-title">报表中心</h2>
       </div>
       <a-space wrap>
-        <a-button @click="$emit('logs')">查看日志</a-button>
-        <a-button @click="$emit('preference')">查询偏好</a-button>
         <a-button @click="$emit('export')">导出</a-button>
         <a-button @click="$emit('print')">打印</a-button>
+        <a-button @click="$emit('openDesigner')">模板设计</a-button>
+        <a-button @click="$emit('manageTemplates')">模板管理</a-button>
+      </a-space>
+    </div>
+
+    <a-row :gutter="[16, 12]" style="margin-bottom: 12px">
+      <a-col :xs="24" :xl="6">
+        <div class="page-description" style="margin-bottom: 8px">报表分类</div>
+        <a-dropdown v-if="groupOptions.length > 1" trigger="click">
+          <a-button style="width: 100%; display: flex; align-items: center; justify-content: space-between">
+            <span>{{ resolvedGroupLabel }}</span>
+            <DownOutlined />
+          </a-button>
+          <template #overlay>
+            <a-menu @click="handleGroupMenuClick">
+              <a-menu-item v-for="item in groupOptions" :key="item.value">
+                {{ item.label }}
+              </a-menu-item>
+            </a-menu>
+          </template>
+        </a-dropdown>
+        <a-button
+          v-else
+          style="width: 100%; display: flex; align-items: center; justify-content: space-between"
+        >
+          <span>{{ resolvedGroupLabel }}</span>
+          <DownOutlined />
+        </a-button>
+      </a-col>
+      <a-col :xs="24" :xl="18">
+        <div class="page-description" style="margin-bottom: 8px">报表类型</div>
+        <a-select
+          :value="form.reportType"
+          :options="reportOptions"
+          placeholder="请选择报表"
+          style="width: 100%"
+          @update:value="handleReportTypeChange"
+        />
+      </a-col>
+    </a-row>
+
+    <div class="table-toolbar" style="margin-bottom: 12px">
+      <a-space wrap>
+        <span class="page-description">快捷时间</span>
+        <a-radio-group :value="rangePreset" button-style="solid" @change="handleRangePresetChange">
+          <a-radio-button value="last-30-days">近30天</a-radio-button>
+          <a-radio-button value="today">今日</a-radio-button>
+          <a-radio-button value="yesterday">昨日</a-radio-button>
+          <a-radio-button value="this-week">本周</a-radio-button>
+          <a-radio-button value="last-month">上月</a-radio-button>
+          <a-radio-button value="custom">自定义</a-radio-button>
+        </a-radio-group>
       </a-space>
     </div>
 
     <a-form layout="vertical">
       <a-row :gutter="16">
         <a-col :xs="24" :md="12" :xl="6">
-          <a-form-item label="报表类型">
-            <a-select v-model:value="form.reportType" :options="allReportOptions" />
-          </a-form-item>
-        </a-col>
-        <a-col :xs="24" :md="12" :xl="6">
           <a-form-item label="开始时间">
-            <a-date-picker v-model:value="dateRange.start" value-format="YYYY-MM-DD" style="width: 100%" />
+            <a-date-picker
+              v-model:value="dateRange.start"
+              value-format="YYYY-MM-DD"
+              style="width: 100%"
+              @change="$emit('markRangeCustom')"
+            />
           </a-form-item>
         </a-col>
         <a-col :xs="24" :md="12" :xl="6">
           <a-form-item label="结束时间">
-            <a-date-picker v-model:value="dateRange.end" value-format="YYYY-MM-DD" style="width: 100%" />
+            <a-date-picker
+              v-model:value="dateRange.end"
+              value-format="YYYY-MM-DD"
+              style="width: 100%"
+              @change="$emit('markRangeCustom')"
+            />
           </a-form-item>
         </a-col>
         <a-col :xs="24" :md="12" :xl="6">
           <a-form-item label="库房">
-            <a-input v-model:value="form.warehouse" placeholder="支持模糊搜索" allow-clear />
+            <a-select
+              v-model:value="form.warehouse"
+              mode="tags"
+              allow-clear
+              show-search
+              :max-tag-count="2"
+              :options="warehouseOptions"
+              placeholder="可按编码或名称搜索，最多 10 个"
+              :filter-option="filterOptions"
+              @change="(values) => limitSelection('warehouse', values)"
+            />
           </a-form-item>
         </a-col>
         <a-col :xs="24" :md="12" :xl="6">
           <a-form-item label="物资">
-            <a-input v-model:value="form.material" placeholder="请输入物资编码或名称" allow-clear />
+            <a-select
+              v-model:value="form.material"
+              mode="tags"
+              allow-clear
+              show-search
+              :max-tag-count="2"
+              :options="materialOptions"
+              placeholder="可按编码或名称搜索，最多 10 个"
+              :filter-option="filterOptions"
+              @change="(values) => limitSelection('material', values)"
+            />
           </a-form-item>
         </a-col>
         <a-col :xs="24" :md="12" :xl="6">
@@ -63,7 +135,7 @@
           </a-form-item>
         </a-col>
         <a-col v-if="currentGroup === 'inventory'" :xs="24" :md="12" :xl="6">
-          <a-form-item label="库存状态">
+          <a-form-item label="单据状态">
             <a-select v-model:value="form.inventoryStatus" allow-clear :options="inventoryStatusOptions" />
           </a-form-item>
         </a-col>
@@ -82,14 +154,16 @@
       <div class="table-toolbar">
         <a-button type="primary" @click="$emit('query')">查询</a-button>
         <a-button @click="$emit('reset')">重置</a-button>
-        <a-button @click="$emit('manageTemplates')">模板管理</a-button>
       </div>
     </a-form>
   </a-card>
 </template>
 
 <script setup>
-defineProps({
+import { computed } from "vue";
+import { DownOutlined } from "@ant-design/icons-vue";
+
+const props = defineProps({
   form: {
     type: Object,
     required: true,
@@ -98,13 +172,29 @@ defineProps({
     type: Object,
     required: true,
   },
-  allReportOptions: {
-    type: Array,
-    default: () => [],
+  rangePreset: {
+    type: String,
+    default: "last-30-days",
+  },
+  currentReportLabel: {
+    type: String,
+    default: "",
   },
   currentGroup: {
     type: String,
     default: "",
+  },
+  currentGroupLabel: {
+    type: String,
+    default: "",
+  },
+  groupOptions: {
+    type: Array,
+    default: () => [],
+  },
+  reportOptions: {
+    type: Array,
+    default: () => [],
   },
   documentStatusOptions: {
     type: Array,
@@ -130,7 +220,57 @@ defineProps({
     type: Array,
     default: () => [],
   },
+  warehouseOptions: {
+    type: Array,
+    default: () => [],
+  },
+  materialOptions: {
+    type: Array,
+    default: () => [],
+  },
 });
 
-defineEmits(["query", "reset", "manageTemplates", "logs", "preference", "export", "print"]);
+const emit = defineEmits([
+  "query",
+  "reset",
+  "openDesigner",
+  "manageTemplates",
+  "export",
+  "print",
+  "applyRangePreset",
+  "markRangeCustom",
+  "select-group",
+  "select-report-type",
+]);
+
+const resolvedGroupLabel = computed(
+  () => props.currentGroupLabel || props.groupOptions[0]?.label || "报表分类"
+);
+
+function handleRangePresetChange(event) {
+  const preset = event?.target?.value || "last-30-days";
+  emit(preset === "custom" ? "markRangeCustom" : "applyRangePreset", preset);
+}
+
+function handleGroupMenuClick({ key }) {
+  emit("select-group", key);
+}
+
+function handleReportTypeChange(value) {
+  if (!value) return;
+  emit("select-report-type", value);
+}
+
+function filterOptions(input, option) {
+  const keyword = String(input || "").trim().toLowerCase();
+  if (!keyword) return true;
+  return String(option?.searchText || option?.label || "")
+    .toLowerCase()
+    .includes(keyword);
+}
+
+function limitSelection(field, values = []) {
+  const normalized = Array.isArray(values) ? values.slice(0, 10) : [];
+  props.form[field] = normalized;
+}
 </script>

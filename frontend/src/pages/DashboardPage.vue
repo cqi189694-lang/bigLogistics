@@ -1,231 +1,855 @@
 <template>
-  <div class="page-shell dashboard-grid">
-    <a-card :bordered="false" class="dashboard-hero">
-      <div class="dashboard-hero__content">
-        <div class="dashboard-hero__main">
-          <div class="dashboard-hero__kicker">Hospital Logistics</div>
-          <h2>首页看板</h2>
-          <p class="dashboard-hero__summary">
-            统一后台结构，通过把系统状态、核心入口、角色关注点和待办提醒集中到此处，帮助管理员、业务人员和库房负责人快速进入对应工作区。
-          </p>
-          <a-space wrap class="dashboard-hero__actions">
-            <a-button type="primary" ghost @click="loadHealth">刷新系统状态</a-button>
-            <RouterLink :to="sectionEntryMap.operations">
-              <a-button>进入业务作业</a-button>
-            </RouterLink>
-            <RouterLink :to="sectionEntryMap.warehouse">
-              <a-button>查看库房管理</a-button>
-            </RouterLink>
-          </a-space>
+  <div class="dashboard-page">
+    <section class="dashboard-top-grid">
+      <article v-for="card in topCards" :key="card.title" class="dashboard-stat-card">
+        <div class="dashboard-stat-card__title">{{ card.title }}</div>
+        <div class="dashboard-stat-card__value">
+          {{ card.value }}<span>{{ card.unit }}</span>
         </div>
+        <div class="dashboard-stat-card__footer">
+          <span>{{ card.note }}</span>
+        </div>
+        <component :is="card.icon" class="dashboard-stat-card__icon" />
+      </article>
 
-        <div class="dashboard-hero__side">
-          <div class="dashboard-signal-card">
-            <span>服务器状态</span>
-            <strong>{{ statusText }}</strong>
+      <article class="dashboard-welcome-card">
+        <div class="dashboard-welcome-card__body">
+          <h2>大后勤系统看板</h2>
+          <ul>
+            <li>当前登录 IP：{{ dashboard.loginInfo.ip }}</li>
+            <li>最近操作时间：{{ formatDateTime(dashboard.loginInfo.lastLogin) }}</li>
+            <li>聚焦待办、库房风险和报表输出</li>
+          </ul>
+          <div class="dashboard-quick-actions">
+            <RouterLink v-for="item in quickLinks" :key="item.to" :to="item.to">
+              {{ item.label }}
+            </RouterLink>
           </div>
-          <div class="dashboard-signal-card">
-            <span>最近刷新</span>
-            <strong>{{ health.time ? formattedRefreshTime : "--:--" }}</strong>
-            <small>{{ health.time ? "健康检查已更新" : "尚未获取检查结果" }}</small>
+        </div>
+      </article>
+    </section>
+
+    <section class="dashboard-panel">
+      <div class="dashboard-section-head">
+        <h3>业务作业概况</h3>
+        <RouterLink :to="sectionEntryMap.operations" class="dashboard-inline-link">进入业务作业</RouterLink>
+      </div>
+      <div class="dashboard-business-summary">
+        <div>
+          <span>业务单据总数</span>
+          <strong>{{ formatNumber(dashboard.operations.totalBusiness) }}<small>单</small></strong>
+        </div>
+        <div>
+          <span>待处理单据</span>
+          <strong>{{ formatNumber(dashboard.operations.pendingBusiness) }}<small>单</small></strong>
+        </div>
+        <div>
+          <span>今日新增单据</span>
+          <strong>{{ formatNumber(dashboard.operations.todayBusiness) }}<small>单</small></strong>
+        </div>
+      </div>
+      <div class="dashboard-module-grid">
+        <RouterLink v-for="item in operationModules" :key="item.key" :to="item.to" class="dashboard-module-card">
+          <span>{{ item.label }}</span>
+          <strong>{{ formatNumber(item.total) }}</strong>
+          <small>待处理 {{ formatNumber(item.pending) }}</small>
+        </RouterLink>
+      </div>
+    </section>
+
+    <section class="dashboard-panel">
+      <div class="dashboard-section-head">
+        <h3>状态跟踪提示</h3>
+        <RouterLink :to="sectionEntryMap.operations" class="dashboard-inline-link">进入业务作业</RouterLink>
+      </div>
+      <div class="dashboard-status-grid">
+        <div v-for="item in statusTrackingTips" :key="item.title" class="dashboard-status-item">
+          <span>{{ item.title }}</span>
+          <strong>{{ item.value }}<small>条</small></strong>
+          <p>{{ item.description }}</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="dashboard-two-column">
+      <article class="dashboard-panel">
+        <div class="dashboard-section-head">
+          <h3>库房风险</h3>
+          <RouterLink :to="sectionEntryMap.warehouse" class="dashboard-inline-link">进入库房管理</RouterLink>
+        </div>
+        <div class="dashboard-risk-grid">
+          <div v-for="item in warehouseStats" :key="item.label" class="dashboard-risk-item">
+            <span>{{ item.label }}</span>
+            <strong>{{ item.value }}<small>{{ item.unit }}</small></strong>
           </div>
-          <div class="dashboard-signal-card">
-            <span>核心覆盖</span>
-            <strong>{{ sectionCount }} 个一级模块</strong>
-            <small>系统、主数据、业务、库房、报表统一入口</small>
+        </div>
+      </article>
+
+      <article class="dashboard-panel">
+        <div class="dashboard-section-head">
+          <h3>主数据与系统</h3>
+          <RouterLink :to="sectionEntryMap['master-data']" class="dashboard-inline-link">进入主数据</RouterLink>
+        </div>
+        <div class="dashboard-risk-grid">
+          <div v-for="item in masterAndSystemStats" :key="item.label" class="dashboard-risk-item">
+            <span>{{ item.label }}</span>
+            <strong>{{ item.value }}<small>{{ item.unit }}</small></strong>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="dashboard-panel">
+      <div class="dashboard-section-head">
+        <h3>报表中心</h3>
+        <RouterLink :to="sectionEntryMap.reports" class="dashboard-inline-link">进入报表中心</RouterLink>
+      </div>
+      <div class="dashboard-report-grid">
+        <div v-for="item in reportStats" :key="item.label" class="dashboard-report-item">
+          <span>{{ item.label }}</span>
+          <strong>{{ item.value }}<small>{{ item.unit }}</small></strong>
+        </div>
+      </div>
+      <a-alert v-if="error" class="dashboard-alert" type="error" show-icon :message="error" />
+    </section>
+
+    <section class="dashboard-panel dashboard-trend-panel">
+      <div class="dashboard-trend-toolbar">
+        <h3>业务与预警趋势</h3>
+        <div class="dashboard-date-filter">
+          <span>起止时间</span>
+          <time>{{ formatDate(dashboard.trend.startDate) }}</time>
+          <em>-</em>
+          <time>{{ formatDate(dashboard.trend.endDate) }}</time>
+        </div>
+        <a-segmented v-model:value="trendRange" :options="trendRangeOptions" />
+      </div>
+
+      <div class="dashboard-chart">
+        <div class="dashboard-chart__y-axis">
+          <span v-for="label in yAxisLabels" :key="label">{{ label }}</span>
+        </div>
+        <div class="dashboard-chart__plot">
+          <div v-for="line in 6" :key="line" class="dashboard-chart__grid-line"></div>
+          <svg viewBox="0 0 1000 240" preserveAspectRatio="none" aria-hidden="true">
+            <polyline :points="businessTrendPoints" />
+            <polyline class="is-warning" :points="warningTrendPoints" />
+          </svg>
+          <div class="dashboard-chart__x-axis">
+            <span v-for="date in trendDates" :key="date">{{ date }}</span>
           </div>
         </div>
       </div>
-    </a-card>
 
-    <a-row :gutter="[16, 16]">
-      <a-col :xs="24" :xl="14">
-        <a-card :bordered="false" class="page-card" title="常用入口">
-          <a-row :gutter="[16, 16]">
-            <a-col :xs="24" :md="12" v-for="item in shortcuts" :key="item.to">
-              <RouterLink :to="item.to" class="dashboard-shortcut-link">
-                <a-card size="small" class="shortcut-card dashboard-shortcut-card">
-                  <div class="dashboard-shortcut-card__tag">{{ item.tag }}</div>
-                  <h3>{{ item.title }}</h3>
-                  <p class="page-description">{{ item.description }}</p>
-                  <div class="dashboard-shortcut-card__meta">
-                    <span>{{ item.note }}</span>
-                  </div>
-                </a-card>
-              </RouterLink>
-            </a-col>
-          </a-row>
-        </a-card>
-      </a-col>
-
-      <a-col :xs="24" :xl="10">
-        <a-card :bordered="false" class="page-card" title="角色关注点">
-          <a-list :data-source="roleFocusList" item-layout="vertical">
-            <template #renderItem="{ item }">
-              <a-list-item class="dashboard-focus-item">
-                <a-list-item-meta :title="item.title" :description="item.description" />
-                <div class="dashboard-focus-item__footer">
-                  <a-tag color="blue">{{ item.role }}</a-tag>
-                  <RouterLink :to="item.to">进入处理</RouterLink>
-                </div>
-              </a-list-item>
-            </template>
-          </a-list>
-        </a-card>
-      </a-col>
-
-      <a-col :xs="24" :xl="12">
-        <a-card :bordered="false" class="page-card" title="服务健康度">
-          <a-descriptions :column="1" bordered size="middle">
-            <a-descriptions-item label="后端服务">
-              {{ health.service || "-" }}
-            </a-descriptions-item>
-            <a-descriptions-item label="运行状态">
-              <a-tag :color="health.status === 'healthy' ? 'green' : 'blue'">
-                {{ statusText }}
-              </a-tag>
-            </a-descriptions-item>
-            <a-descriptions-item label="服务时间">
-              {{ health.time || "-" }}
-            </a-descriptions-item>
-          </a-descriptions>
-          <a-alert
-            v-if="error"
-            style="margin-top: 16px"
-            type="error"
-            show-icon
-            :message="error"
-          />
-        </a-card>
-      </a-col>
-
-      <a-col :xs="24" :xl="12">
-        <a-card :bordered="false" class="page-card" title="首页使用说明">
-          <div class="dashboard-notes">
-            <div v-for="item in dashboardNotes" :key="item.title" class="dashboard-note-card">
-              <strong>{{ item.title }}</strong>
-              <p>{{ item.description }}</p>
-            </div>
-          </div>
-        </a-card>
-      </a-col>
-    </a-row>
+      <div class="dashboard-chart-legend">
+        <span><i class="is-business"></i>业务单据</span>
+        <span><i class="is-warning"></i>库存预警</span>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
-import { fetchHealth } from "../api/health";
+import {
+  DatabaseOutlined,
+  FileTextOutlined,
+  ProfileOutlined,
+  WarningOutlined,
+} from "@ant-design/icons-vue";
+import { formatDate, formatDateTime } from "../utils/date";
+import { fetchDashboardOverview } from "../api/dashboard";
+import { pageErrorMessage } from "../api/http";
 import { navTree } from "../config/navigation";
 
-const health = reactive({
-  service: "",
-  status: "",
-  time: "",
-});
 const error = ref("");
+const trendRange = ref("day");
+
+const emptyDashboard = {
+  loginInfo: { userName: "system", ip: "-", lastLogin: "-" },
+  summary: {
+    materialCount: 0,
+    pendingBusiness: 0,
+    warningOpenCount: 0,
+    reportTemplateCount: 0,
+  },
+  masterData: {
+    materialCount: 0,
+    supplierCount: 0,
+    manufacturerCount: 0,
+    categoryCount: 0,
+    catalogCount: 0,
+    warehouseArchiveCount: 0,
+    dictionaryCount: 0,
+    periodCount: 0,
+  },
+  operations: {
+    totalBusiness: 0,
+    pendingBusiness: 0,
+    todayBusiness: 0,
+    modules: [],
+    statusTracking: {
+      reviewPending: 0,
+      completed: 0,
+      abnormal: 0,
+    },
+  },
+  warehouse: {
+    warehouseArchiveCount: 0,
+    monthlyRecordCount: 0,
+    checkReportCount: 0,
+    abnormalCheckCount: 0,
+    warningOpenCount: 0,
+    warningMonthCount: 0,
+  },
+  reports: {
+    reportTemplateCount: 0,
+    reportLogsToday: 0,
+    reportLogsMonth: 0,
+  },
+  system: {
+    userCount: 0,
+    activeUserCount: 0,
+    orgCount: 0,
+    roleCount: 0,
+    systemLogsToday: 0,
+  },
+  trend: {
+    startDate: "-",
+    endDate: "-",
+    points: [],
+  },
+};
+
+const dashboard = ref(structuredClone(emptyDashboard));
 
 const sectionEntryMap = Object.fromEntries(
   navTree.map((group) => [group.key, group.children[0]?.to]).filter(([, to]) => Boolean(to))
 );
 
-const statusText = computed(() =>
-  health.status === "healthy" ? "健康运行" : health.status || "等待检测"
+const trendRangeOptions = ["year", "month", "day"];
+
+const operationRoutes = {
+  purchase: "/operations/purchase-orders",
+  requisition: "/operations/requisitions",
+  stockIn: "/operations/stock-in",
+  stockOut: "/operations/stock-out",
+  stockCheck: "/operations/stock-check",
+  returnOrder: "/operations/return-orders",
+  lossOrder: "/operations/loss-orders",
+  overflowOrder: "/operations/overflow-orders",
+};
+
+const topCards = computed(() => [
+  {
+    title: "\u7269\u8d44\u6863\u6848",
+    value: formatNumber(dashboard.value.summary.materialCount),
+    unit: "\u6761",
+    note: "\u4e3b\u6570\u636e\u7269\u8d44\u6863\u6848\u603b\u91cf",
+    icon: DatabaseOutlined,
+  },
+  {
+    title: "\u5f85\u5904\u7406\u4e1a\u52a1",
+    value: formatNumber(dashboard.value.summary.pendingBusiness),
+    unit: "\u5355",
+    note: "\u91c7\u8d2d\u3001\u8bf7\u9886\u3001\u51fa\u5165\u5e93\u7b49\u672a\u5b8c\u6210\u5355\u636e",
+    icon: ProfileOutlined,
+  },
+  {
+    title: "\u5e93\u5b58\u9884\u8b66",
+    value: formatNumber(dashboard.value.summary.warningOpenCount),
+    unit: "\u6761",
+    note: "\u672a\u5904\u7406\u5e93\u5b58\u4e0a\u4e0b\u9650\u9884\u8b66",
+    icon: WarningOutlined,
+  },
+  {
+    title: "\u62a5\u8868\u6a21\u677f",
+    value: formatNumber(dashboard.value.summary.reportTemplateCount),
+    unit: "\u4e2a",
+    note: "\u62a5\u8868\u4e2d\u5fc3\u53ef\u7528\u6253\u5370\u6a21\u677f",
+    icon: FileTextOutlined,
+  },
+]);
+
+const quickLinks = computed(() => [
+  { label: "\u91c7\u8d2d\u8ba2\u5355", to: "/operations/purchase-orders" },
+  { label: "\u5e93\u5b58\u9884\u8b66", to: "/warehouse/inventory-alerts" },
+  { label: "\u62a5\u8868\u4e2d\u5fc3", to: sectionEntryMap.reports },
+  { label: "\u7528\u6237\u7ba1\u7406", to: "/system/users" },
+]);
+
+const operationModules = computed(() =>
+  dashboard.value.operations.modules.map((item) => ({
+    ...item,
+    to: operationRoutes[item.key] || sectionEntryMap.operations,
+  }))
 );
-const sectionCount = computed(() => navTree.length);
-const formattedRefreshTime = computed(() => {
-  if (!health.time) return "";
-  const date = new Date(health.time);
-  if (Number.isNaN(date.getTime())) return health.time;
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+
+const statusTrackingTips = computed(() => {
+  const tracking = dashboard.value.operations.statusTracking || {};
+  return [
+    {
+      title: "\u5f85\u5ba1\u6838\u5355\u636e",
+      value: formatNumber(tracking.reviewPending),
+      description: `\u5f53\u524d\u5171\u6709 ${formatNumber(tracking.reviewPending)} \u6761\u5f85\u5904\u7406\u5355\u636e\u3002`,
+    },
+    {
+      title: "\u5df2\u5b8c\u6210\u6d41\u8f6c",
+      value: formatNumber(tracking.completed),
+      description: `\u5df2\u5ba1\u6838\u6216\u5df2\u5b8c\u6210\u5171 ${formatNumber(tracking.completed)} \u6761\u3002`,
+    },
+    {
+      title: "\u5f02\u5e38\u4e0e\u9a73\u56de",
+      value: formatNumber(tracking.abnormal),
+      description: `\u9a73\u56de\u6216\u5e93\u5b58\u540c\u6b65\u5f02\u5e38\u5171 ${formatNumber(tracking.abnormal)} \u6761\u3002`,
+    },
+  ];
 });
 
-const shortcuts = [
-  {
-    to: sectionEntryMap.system,
-    tag: "Admin",
-    title: "系统管理",
-    description: "维护账号、组织、角色、权限和日志相关配置。",
-    note: "适合管理员进入用户与权限工作区",
-  },
-  {
-    to: sectionEntryMap.operations,
-    tag: "Ops",
-    title: "业务作业",
-    description: "处理采购、请领、出入库、盘点和单据审批。",
-    note: "适合业务经办人与审核流跟踪",
-  },
-  {
-    to: sectionEntryMap.warehouse,
-    tag: "Warehouse",
-    title: "库房管理",
-    description: "查看库房总览、月结管理、一键核查和库存预警。",
-    note: "适合库房负责人处理异常与预警",
-  },
-  {
-    to: sectionEntryMap.reports,
-    tag: "Data",
-    title: "报表中心",
-    description: "进行查询统计、导出打印和模板管理。",
-    note: "适合统计分析与报表输出",
-  },
-  {
-    to: sectionEntryMap["master-data"],
-    tag: "Master",
-    title: "模块中心",
-    description: "查看字典、模板、流程与基础配置项。",
-    note: "适合主数据维护与配置管理",
-  },
-];
+const warehouseStats = computed(() => [
+  { label: "\u5e93\u623f\u6863\u6848", value: formatNumber(dashboard.value.warehouse.warehouseArchiveCount), unit: "\u4e2a" },
+  { label: "\u672c\u6708\u6708\u7ed3\u8bb0\u5f55", value: formatNumber(dashboard.value.warehouse.monthlyRecordCount), unit: "\u6761" },
+  { label: "\u672c\u6708\u6838\u67e5\u62a5\u544a", value: formatNumber(dashboard.value.warehouse.checkReportCount), unit: "\u4efd" },
+  { label: "\u5f02\u5e38\u6838\u67e5\u62a5\u544a", value: formatNumber(dashboard.value.warehouse.abnormalCheckCount), unit: "\u4efd" },
+  { label: "\u672a\u5904\u7406\u9884\u8b66", value: formatNumber(dashboard.value.warehouse.warningOpenCount), unit: "\u6761" },
+  { label: "\u672c\u6708\u9884\u8b66", value: formatNumber(dashboard.value.warehouse.warningMonthCount), unit: "\u6761" },
+]);
 
-const roleFocusList = [
-  {
-    role: "管理员",
-    title: "优先检查用户、角色和权限配置是否完整",
-    description: "系统管理模块承担账号、组织和权限配置，是后台上线前的基础检查项。",
-    to: sectionEntryMap.system,
-  },
-  {
-    role: "业务经办",
-    title: "从采购、请领和出入库工作台开始处理日常单据",
-    description: "业务作业模块已按采购、请领、入库、出库等场景拆开，可直接进入对应单据页。",
-    to: sectionEntryMap.operations,
-  },
-  {
-    role: "库房负责人",
-    title: "关注月结状态、核查异常和库存预警处理",
-    description: "库房管理模块已拆为总览、月结、一键核查、库存预警四类入口。",
-    to: sectionEntryMap.warehouse,
-  },
-];
+const masterAndSystemStats = computed(() => [
+  { label: "\u4f9b\u5e94\u5546", value: formatNumber(dashboard.value.masterData.supplierCount), unit: "\u5bb6" },
+  { label: "\u751f\u4ea7\u5382\u5546", value: formatNumber(dashboard.value.masterData.manufacturerCount), unit: "\u5bb6" },
+  { label: "\u7269\u8d44\u5206\u7c7b", value: formatNumber(dashboard.value.masterData.categoryCount), unit: "\u7c7b" },
+  { label: "\u4f9b\u8d27\u76ee\u5f55", value: formatNumber(dashboard.value.masterData.catalogCount), unit: "\u6761" },
+  { label: "\u542f\u7528\u7528\u6237", value: formatNumber(dashboard.value.system.activeUserCount), unit: "\u4eba" },
+  { label: "\u7ec4\u7ec7/\u89d2\u8272", value: `${formatNumber(dashboard.value.system.orgCount)}/${formatNumber(dashboard.value.system.roleCount)}`, unit: "\u7ec4" },
+]);
 
-const dashboardNotes = [
-  {
-    title: "入口按职责划分",
-    description: "首页不承载复杂查询，重点承担全局概览和高频入口跳转，符合 PRD 中统一后台壳层定位。",
-  },
-  {
-    title: "二级页面承载操作",
-    description: "查询、表格、树形导航、审批流和打印模板等复杂交互，继续放在对应业务页面中处理。",
-  },
-  {
-    title: "看板强调可进入性",
-    description: "首页优先回答“现在系统是否可用”“我要去哪里处理业务”“当前关注什么”，避免堆叠过多明细表格。",
-  },
-];
+const reportStats = computed(() => [
+  { label: "\u6a21\u677f\u6570\u91cf", value: formatNumber(dashboard.value.reports.reportTemplateCount), unit: "\u4e2a" },
+  { label: "\u4eca\u65e5\u62a5\u8868\u64cd\u4f5c", value: formatNumber(dashboard.value.reports.reportLogsToday), unit: "\u6b21" },
+  { label: "\u672c\u6708\u62a5\u8868\u64cd\u4f5c", value: formatNumber(dashboard.value.reports.reportLogsMonth), unit: "\u6b21" },
+  { label: "\u4eca\u65e5\u7cfb\u7edf\u64cd\u4f5c", value: formatNumber(dashboard.value.system.systemLogsToday), unit: "\u6b21" },
+]);
+const trendDates = computed(() => {
+  const points = dashboard.value.trend.points || [];
+  if (points.length <= 12) return points.map((item) => formatDate(item.date));
+  return points
+    .filter((_, index) => index === 0 || index === points.length - 1 || index % 3 === 0)
+    .map((item) => formatDate(item.date));
+});
 
-async function loadHealth() {
+const trendMax = computed(() => {
+  const points = dashboard.value.trend.points || [];
+  return Math.max(...points.flatMap((item) => [item.businessCount, item.warningCount]), 1);
+});
+
+const yAxisLabels = computed(() => {
+  const max = trendMax.value;
+  return [max, Math.round(max * 0.8), Math.round(max * 0.6), Math.round(max * 0.4), Math.round(max * 0.2), 0];
+});
+
+const businessTrendPoints = computed(() => buildPolyline("businessCount"));
+const warningTrendPoints = computed(() => buildPolyline("warningCount"));
+
+function formatNumber(value) {
+  return Number(value || 0).toLocaleString("zh-CN");
+}
+
+function buildPolyline(key) {
+  const points = dashboard.value.trend.points || [];
+  if (!points.length) return "0,238 1000,238";
+  return points
+    .map((item, index) => {
+      const x = points.length === 1 ? 0 : (index / (points.length - 1)) * 1000;
+      const y = 238 - (Number(item[key] || 0) / trendMax.value) * 220;
+      return `${Math.round(x)},${Math.round(y)}`;
+    })
+    .join(" ");
+}
+
+async function loadDashboard() {
   error.value = "";
   try {
-    const data = await fetchHealth();
-    health.service = data.service;
-    health.status = data.status;
-    health.time = data.time;
+    dashboard.value = await fetchDashboardOverview({ range: trendRange.value });
   } catch (err) {
-    error.value = err.message;
+    error.value = pageErrorMessage(err);
   }
 }
 
-onMounted(loadHealth);
+watch(trendRange, loadDashboard);
+onMounted(loadDashboard);
 </script>
+
+<style scoped>
+.dashboard-page {
+  display: grid;
+  gap: 14px;
+  min-height: 100%;
+  padding: 16px;
+  background: #f7fbff;
+}
+
+.dashboard-top-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(320px, 1.25fr);
+  gap: 14px;
+}
+
+.dashboard-stat-card,
+.dashboard-welcome-card,
+.dashboard-panel {
+  border: 1px solid #cfeaff;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(54, 142, 205, 0.18);
+}
+
+.dashboard-stat-card {
+  position: relative;
+  min-height: 150px;
+  padding: 20px 22px;
+  background: #eef8ff;
+  overflow: hidden;
+}
+
+.dashboard-stat-card__title,
+.dashboard-panel h3 {
+  margin: 0;
+  color: #173b68;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.dashboard-stat-card__value {
+  margin-top: 24px;
+  color: #062c5d;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.dashboard-stat-card__value span,
+.dashboard-business-summary small,
+.dashboard-risk-item small,
+.dashboard-report-item small {
+  margin-left: 4px;
+  color: #496f9e;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.dashboard-stat-card__footer {
+  max-width: 180px;
+  margin-top: 22px;
+  color: #657d9f;
+  font-weight: 700;
+}
+
+.dashboard-stat-card__icon {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  color: #c7e9ff;
+  font-size: 46px;
+}
+
+.dashboard-welcome-card {
+  display: grid;
+  min-height: 200px;
+  place-items: center;
+}
+
+.dashboard-welcome-card__body {
+  width: min(520px, 100%);
+  padding: 16px 36px;
+}
+
+.dashboard-welcome-card h2 {
+  margin: 0 0 18px;
+  color: #062c5d;
+  font-size: 18px;
+  text-align: center;
+}
+
+.dashboard-welcome-card ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  color: #173b68;
+  font-weight: 700;
+  list-style: none;
+}
+
+.dashboard-welcome-card li::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #4ba3e7;
+  content: "";
+}
+
+.dashboard-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.dashboard-quick-actions a,
+.dashboard-module-card {
+  border: 1px solid #d6ecff;
+  border-radius: 4px;
+  color: #3f8edc;
+  font-weight: 700;
+  text-decoration: none;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.dashboard-quick-actions a {
+  display: grid;
+  min-height: 42px;
+  place-items: center;
+}
+
+.dashboard-quick-actions a:hover,
+.dashboard-quick-actions a:focus-visible,
+.dashboard-module-card:hover,
+.dashboard-module-card:focus-visible {
+  border-color: #61b4f2;
+  background: #f1f9ff;
+}
+
+.dashboard-panel {
+  padding: 22px 24px;
+}
+
+.dashboard-section-head,
+.dashboard-trend-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dashboard-inline-link {
+  color: #3f8edc;
+  font-weight: 700;
+}
+
+.dashboard-business-summary,
+.dashboard-report-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 18px;
+}
+
+.dashboard-business-summary div,
+.dashboard-risk-item,
+.dashboard-report-item {
+  padding: 16px;
+  border: 1px solid #e1f0ff;
+  border-radius: 6px;
+  background: #fbfdff;
+}
+
+.dashboard-business-summary span,
+.dashboard-risk-item span,
+.dashboard-report-item span,
+.dashboard-module-card span {
+  display: block;
+  color: #4e9bd9;
+  font-size: 14px;
+}
+
+.dashboard-business-summary strong,
+.dashboard-risk-item strong,
+.dashboard-report-item strong {
+  display: block;
+  margin-top: 10px;
+  color: #062c5d;
+  font-size: 28px;
+  line-height: 1;
+}
+
+.dashboard-module-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.dashboard-module-card {
+  display: grid;
+  gap: 8px;
+  min-height: 86px;
+  padding: 14px;
+}
+
+.dashboard-module-card strong {
+  color: #062c5d;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.dashboard-module-card small {
+  color: #657d9f;
+}
+
+.dashboard-status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.dashboard-status-item {
+  padding: 16px;
+  border: 1px solid #e1f0ff;
+  border-radius: 6px;
+  background: #fbfdff;
+}
+
+.dashboard-status-item span {
+  display: block;
+  color: #173b68;
+  font-weight: 700;
+}
+
+.dashboard-status-item strong {
+  display: block;
+  margin-top: 10px;
+  color: #062c5d;
+  font-size: 28px;
+  line-height: 1;
+}
+
+.dashboard-status-item small {
+  margin-left: 4px;
+  font-size: 14px;
+  color: #657d9f;
+}
+
+.dashboard-status-item p {
+  margin: 10px 0 0;
+  color: #657d9f;
+}
+
+.dashboard-two-column {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.dashboard-risk-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.dashboard-report-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dashboard-alert {
+  margin-top: 12px;
+}
+
+.dashboard-date-filter {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 24px;
+  padding: 0 16px;
+  background: #edf6ff;
+  color: #173b68;
+}
+
+.dashboard-date-filter span {
+  color: #8b9db4;
+}
+
+.dashboard-date-filter em {
+  font-style: normal;
+}
+
+.dashboard-chart {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr);
+  min-height: 330px;
+  margin-top: 20px;
+}
+
+.dashboard-chart__y-axis {
+  display: grid;
+  grid-template-rows: repeat(6, 1fr);
+  padding: 0 12px 34px 0;
+  color: #7b8795;
+  text-align: right;
+}
+
+.dashboard-chart__plot {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-width: 0;
+}
+
+.dashboard-chart__grid-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: #dfe8f2;
+}
+
+.dashboard-chart__grid-line:nth-child(1) {
+  top: 0;
+}
+
+.dashboard-chart__grid-line:nth-child(2) {
+  top: 20%;
+}
+
+.dashboard-chart__grid-line:nth-child(3) {
+  top: 40%;
+}
+
+.dashboard-chart__grid-line:nth-child(4) {
+  top: 60%;
+}
+
+.dashboard-chart__grid-line:nth-child(5) {
+  top: 80%;
+}
+
+.dashboard-chart__grid-line:nth-child(6) {
+  top: 100%;
+}
+
+.dashboard-chart svg {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 240px;
+}
+
+.dashboard-chart polyline {
+  fill: none;
+  stroke: #26a8f2;
+  stroke-width: 3;
+}
+
+.dashboard-chart polyline.is-warning {
+  stroke: #f7b51b;
+}
+
+.dashboard-chart__x-axis {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  gap: 4px;
+  color: #7b8795;
+}
+
+.dashboard-chart__x-axis span {
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-chart-legend {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 12px;
+  color: #496f9e;
+}
+
+.dashboard-chart-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+}
+
+.dashboard-chart-legend .is-business {
+  background: #26a8f2;
+}
+
+.dashboard-chart-legend .is-warning {
+  background: #f7b51b;
+}
+
+@media (max-width: 1400px) {
+  .dashboard-top-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-welcome-card {
+    grid-column: span 2;
+  }
+
+  .dashboard-module-grid,
+  .dashboard-business-summary,
+  .dashboard-status-grid,
+  .dashboard-report-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 980px) {
+  .dashboard-two-column,
+  .dashboard-risk-grid,
+  .dashboard-status-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .dashboard-page {
+    padding: 12px;
+  }
+
+  .dashboard-top-grid,
+  .dashboard-module-grid,
+  .dashboard-business-summary,
+  .dashboard-status-grid,
+  .dashboard-report-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-welcome-card {
+    grid-column: auto;
+  }
+
+  .dashboard-panel,
+  .dashboard-stat-card {
+    padding: 18px;
+  }
+
+  .dashboard-quick-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-chart {
+    grid-template-columns: 42px minmax(0, 1fr);
+  }
+
+  .dashboard-chart__x-axis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .dashboard-chart__x-axis span:nth-child(n + 5) {
+    display: none;
+  }
+}
+</style>

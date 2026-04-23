@@ -8,6 +8,11 @@ import apiRouter from "./routes/index.js";
 
 const app = express();
 
+app.use((req, res, next) => {
+  res.charset = "utf-8";
+  next();
+});
+
 app.use(
   cors({
     origin: env.frontendOrigin,
@@ -30,4 +35,3 @@ app.use(notFound);
 app.use(errorHandler);
 
 export default app;
-
