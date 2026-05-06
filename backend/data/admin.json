@@ -148,7 +148,17 @@
         61,
         62,
         63,
-        64
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74
       ],
       "preset": 1,
       "deleteFlag": 0,
@@ -220,7 +230,16 @@
         61,
         62,
         63,
-        64
+        64,
+        65,
+        66,
+        67,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74
       ],
       "preset": 1,
       "deleteFlag": 0,
@@ -250,7 +269,11 @@
         49,
         53,
         57,
-        61
+        61,
+        65,
+        66,
+        69,
+        71
       ],
       "preset": 1,
       "deleteFlag": 0,
@@ -767,6 +790,134 @@
       "id": 64,
       "permName": "一级库报溢审批流配置",
       "permCode": "sys:biz:overflow:workflow",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 65,
+      "permName": "库房总览查看",
+      "permCode": "sys:warehouse:overview:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 66,
+      "permName": "库房月结查看",
+      "permCode": "sys:warehouse:monthly:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 67,
+      "permName": "库房月结操作",
+      "permCode": "sys:warehouse:monthly:manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 68,
+      "permName": "库房反月结",
+      "permCode": "sys:warehouse:monthly:reverse",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 69,
+      "permName": "库房核查查看",
+      "permCode": "sys:warehouse:audit:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 70,
+      "permName": "库房核查执行",
+      "permCode": "sys:warehouse:audit:run",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 71,
+      "permName": "库存预警查看",
+      "permCode": "sys:warehouse:warning:view",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 72,
+      "permName": "库存预警配置",
+      "permCode": "sys:warehouse:warning:config",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 73,
+      "permName": "库存预警处理",
+      "permCode": "sys:warehouse:warning:handle",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 74,
+      "permName": "库存预警扫描",
+      "permCode": "sys:warehouse:warning:scan",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 75,
+      "permName": "报表查询",
+      "permCode": "sys:report:query",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 76,
+      "permName": "报表导出",
+      "permCode": "sys:report:export",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 77,
+      "permName": "报表打印",
+      "permCode": "sys:report:print",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 78,
+      "permName": "报表模板设计",
+      "permCode": "sys:report:template-design",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 79,
+      "permName": "报表模板管理",
+      "permCode": "sys:report:template-manage",
+      "permType": 1,
+      "parentId": null,
+      "deleteFlag": 0
+    },
+    {
+      "id": 80,
+      "permName": "报表日志查看",
+      "permCode": "sys:report:log-view",
       "permType": 1,
       "parentId": null,
       "deleteFlag": 0

@@ -8,7 +8,12 @@ const {
   FirstWarehouseArchive,
   InventoryOpening,
   InventoryChangeLog,
+  WarehouseMonthlyRecord,
+  SysOrg,
   SysOperationLog,
+  SysRole,
+  SysUser,
+  SysUserRole,
   AppOrderTimeline,
   AppOrderRouteResult,
   ProcurementOrder,
@@ -29,6 +34,7 @@ const {
   FirstWarehouseReturnMain,
   FirstWarehouseReturnApproval,
   FirstWarehouseReturnDetail,
+  FirstWarehouseReturnInboundRel,
   FirstWarehouseLossMain,
   FirstWarehouseLossApproval,
   FirstWarehouseLossDetail,
@@ -143,6 +149,7 @@ const ORDER_SPECS = {
         storekeeper: row.storekeeper,
         purchaser: row.purchaser,
         supplierCode: row.supplier_code,
+        warehouseCode: row.warehouse_code,
         receiver: row.receiver,
         deliveryNo: row.delivery_no,
         inboundTime: toIso(row.inbound_time).slice(0, 10),
@@ -234,6 +241,7 @@ const ORDER_SPECS = {
         checker: row.checker,
         remark: row.remark || "",
         status: row.check_status || "draft",
+        checkResult: aggregateCheckResult(lines),
         totalQuantity: Number(row.material_total_count || 0),
         totalAmount: Number(row.difference_total_amount || 0),
         differenceAmount: Number(row.difference_total_amount || 0),
@@ -270,18 +278,21 @@ const ORDER_SPECS = {
     approvalModel: FirstWarehouseReturnApproval,
     orderNoField: "return_no",
     idField: "return_id",
-    fromRow(row, lines) {
+    relationModel: FirstWarehouseReturnInboundRel,
+    fromRow(row, lines, context = {}) {
+      const relatedStockInNo = context.relatedStockInNo || "";
       return {
         id: row.id,
         moduleKey: "returnOrder",
         orderNo: row.return_no,
-        mode: "manual",
+        mode: relatedStockInNo ? "fromStockIn" : "manual",
         returnNo: row.return_no,
         supplierCode: row.supplier_code,
         purchaseDept: row.dept_code,
         warehouseCode: row.warehouse_code,
         returnPerson: row.return_person,
         returnDate: toIso(row.return_date).slice(0, 10),
+        relatedStockInNo,
         remark: row.remark || "",
         status: row.return_status || "draft",
         totalQuantity: Number(row.total_quantity || 0),
@@ -325,6 +336,7 @@ const ORDER_SPECS = {
         lossDate: toIso(row.loss_date).slice(0, 10),
         lossPerson: row.loss_person,
         lossReason: row.loss_reason,
+        reason: row.loss_reason,
         remark: row.remark || "",
         status: row.loss_status || "draft",
         totalQuantity: Number(row.total_quantity || 0),
@@ -404,6 +416,34 @@ function round2(value) {
   return Math.round(Number(value) * 100) / 100;
 }
 
+function aggregateCheckResult(lines = []) {
+  const results = new Set(lines.map((line) => line.result).filter(Boolean));
+  if (!lines.length || !results.size || results.has("unCounted")) return "unCounted";
+  if (results.size === 1 && results.has("normal")) return "normal";
+  return "abnormal";
+}
+
+function flagAsNumber(value) {
+  return value === true || Number(value) === 1 ? 1 : 0;
+}
+
+function mapWarehouseSummary(item) {
+  return {
+    code: item.warehouse_code,
+    name: item.warehouse_name,
+    manager: item.manager_user_id,
+    status: item.warehouse_status || "normal",
+    monthlyState: item.warehouse_status || "unclosed",
+    lastMonthlyTime: toIso(item.last_monthly_time),
+    sealUntil: toIso(item.seal_end_time),
+    receiveConfirmFlag: flagAsNumber(item.receive_confirm_flag),
+    monthlyAuthFlag: flagAsNumber(item.monthly_auth_flag),
+    unfinishedRestrictFlag: flagAsNumber(item.unfinished_restrict_flag),
+    userPermissionFlag: flagAsNumber(item.user_permission_flag),
+    enabled: item.status,
+  };
+}
+
 function nextId(items) {
   if (!Array.isArray(items) || items.length === 0) return 1;
   return Math.max(...items.map((item) => Number(item.id) || 0)) + 1;
@@ -479,6 +519,9 @@ function groupApprovals(rows) {
       approvalResult: "",
       rejectReason: "",
       approvalTime: "",
+      createTime: toIso(row.create_time),
+      timeoutReminded: Number(row.timeout_reminded || 0),
+      timeoutRemindTime: toIso(row.timeout_remind_time),
       active: 0,
       actor: "",
       sortOrder: resolvedNodeOrder > 0 ? resolvedNodeOrder : Number(row.id || 0),
@@ -488,6 +531,8 @@ function groupApprovals(rows) {
       approvalResult: normalizeApprovalResult(row.approval_result),
       rejectReason: row.reject_reason || "",
       approvalTime: toIso(row.approval_time),
+      timeoutReminded: Number(row.timeout_reminded || 0),
+      timeoutRemindTime: toIso(row.timeout_remind_time),
       actor: normalizeApprovalResult(row.approval_result) ? row.approver : "",
     });
     grouped.set(groupKey, current);
@@ -529,7 +574,7 @@ function mapSysLogs(rows) {
 
 async function loadOrderBucket(moduleKey) {
   const spec = ORDER_SPECS[moduleKey];
-  const [rows, detailRows, approvalRows, timelineRows, routeRows] = await Promise.all([
+  const [rows, detailRows, approvalRows, timelineRows, routeRows, relationRows] = await Promise.all([
     spec.model.findAll({ order: [["id", "ASC"]] }),
     spec.detailModel.findAll({ order: [["id", "ASC"]] }),
     spec.approvalModel.findAll({ order: [["id", "ASC"]] }),
@@ -541,6 +586,7 @@ async function loadOrderBucket(moduleKey) {
       where: { scope: "business", module_key: moduleKey },
       order: [["id", "ASC"]],
     }),
+    spec.relationModel ? spec.relationModel.findAll({ order: [["id", "ASC"]] }) : Promise.resolve([]),
   ]);
 
   const detailMap = new Map();
@@ -555,6 +601,13 @@ async function loadOrderBucket(moduleKey) {
     const list = approvalMap.get(row[spec.idField]) || [];
     list.push(row);
     approvalMap.set(row[spec.idField], list);
+  }
+
+  const relationMap = new Map();
+  for (const row of relationRows || []) {
+    if (!relationMap.has(row[spec.idField])) {
+      relationMap.set(row[spec.idField], { relatedStockInNo: row.inbound_no || "" });
+    }
   }
 
   const timelineMap = new Map();
@@ -582,7 +635,7 @@ async function loadOrderBucket(moduleKey) {
   }
 
   const orders = rows.map((row) => {
-    const order = spec.fromRow(row, detailMap.get(row.id) || []);
+    const order = spec.fromRow(row, detailMap.get(row.id) || [], relationMap.get(row.id) || {});
     order.timeline = timelineMap.get(order.orderNo) || [];
     order.routeResult = routeMap.get(order.orderNo) || [];
     return order;
@@ -643,8 +696,12 @@ export async function readBusinessDb() {
     inventoryLogRows,
     supplierRows,
     warehouseRows,
+    monthlyRecordRows,
     workflowMap,
     businessLogRows,
+    userRows,
+    organizationRows,
+    userRoleRows,
     purchaseBucket,
     requisitionBucket,
     stockInBucket,
@@ -659,10 +716,17 @@ export async function readBusinessDb() {
     InventoryChangeLog.findAll({ order: [["id", "ASC"]] }),
     EnterpriseArchive.findAll({ where: { delete_flag: 0, enterprise_type: "supplier" }, order: [["id", "ASC"]] }),
     FirstWarehouseArchive.findAll({ where: { delete_flag: 0 }, order: [["id", "ASC"]] }),
+    WarehouseMonthlyRecord.findAll({ order: [["operate_time", "ASC"], ["id", "ASC"]] }),
     listWorkflowMap("business"),
     SysOperationLog.findAll({
       where: { target_type: ["purchase", "requisition", "stockIn", "stockOut", "stockCheck", "returnOrder", "lossOrder", "overflowOrder", "warehouse"] },
       order: [["id", "ASC"]],
+    }),
+    SysUser.findAll({ where: { delete_flag: 0 }, order: [["id", "ASC"]] }),
+    SysOrg.findAll({ where: { delete_flag: 0 }, order: [["id", "ASC"]] }),
+    SysUserRole.findAll({
+      include: [{ model: SysRole, as: "role", attributes: ["role_name"], required: false }],
+      order: [["user_id", "ASC"]],
     }),
     loadOrderBucket("purchase"),
     loadOrderBucket("requisition"),
@@ -675,6 +739,15 @@ export async function readBusinessDb() {
   ]);
 
   const materialMap = new Map(materialRows.map((item) => [item.material_code, item]));
+  const orgNameById = new Map(organizationRows.map((item) => [Number(item.id), item.org_name]));
+  const roleNamesByUserId = new Map();
+  for (const binding of userRoleRows) {
+    const userId = Number(binding.user_id);
+    const roleName = binding.role?.role_name;
+    if (!roleName) continue;
+    if (!roleNamesByUserId.has(userId)) roleNamesByUserId.set(userId, []);
+    roleNamesByUserId.get(userId).push(roleName);
+  }
 
   return {
     materials: buildMaterialRows(materialMap, openingRows, inventoryLogRows),
@@ -684,15 +757,21 @@ export async function readBusinessDb() {
       contactInfo: item.contact_phone || "",
       enabled: item.status,
     })),
-    warehouses: warehouseRows.map((item) => ({
-      code: item.warehouse_code,
-      name: item.warehouse_name,
-      manager: item.manager_user_id,
-      status: item.warehouse_status || "normal",
-      monthlyState: item.warehouse_status || "unclosed",
-      lastMonthlyTime: toIso(item.last_monthly_time),
-      sealUntil: toIso(item.seal_end_time),
-      enabled: item.status,
+    warehouses: warehouseRows.map(mapWarehouseSummary),
+    users: userRows.map((item) => ({
+      id: item.id,
+      username: item.username,
+      realName: item.real_name,
+      orgId: item.org_id,
+      orgName: orgNameById.get(Number(item.org_id)) || "",
+      status: item.status,
+      roleNames: roleNamesByUserId.get(Number(item.id)) || [],
+    })),
+    organizations: organizationRows.map((item) => ({
+      id: item.id,
+      orgCode: item.org_code,
+      orgName: item.org_name,
+      parentId: item.parent_id,
     })),
     workflows: workflowMap,
     purchaseOrders: purchaseBucket.orders,
@@ -712,7 +791,17 @@ export async function readBusinessDb() {
     overflowOrders: overflowBucket.orders,
     overflowApprovals: overflowBucket.approvals,
     inventoryChangeLogs: mapInventoryLogs(inventoryLogRows),
-    monthlyRecords: [],
+    monthlyRecords: monthlyRecordRows.map((item) => ({
+      id: item.id,
+      warehouseCode: item.warehouse_code,
+      month: `${item.monthly_year}-${String(item.monthly_month).padStart(2, "0")}`,
+      action: item.monthly_type,
+      actor: item.operate_user || "",
+      status: item.monthly_status || "success",
+      operateTime: toIso(item.operate_time),
+      remark: item.remark || "",
+      reportUrl: item.report_url || "",
+    })),
     warningConfigs: [],
     warningRecords: [],
     checkReports: [],

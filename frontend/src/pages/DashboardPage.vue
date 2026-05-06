@@ -130,7 +130,12 @@
           <span v-for="label in yAxisLabels" :key="label">{{ label }}</span>
         </div>
         <div class="dashboard-chart__plot">
-          <div v-for="line in 6" :key="line" class="dashboard-chart__grid-line"></div>
+          <div
+            v-for="(label, index) in yAxisLabels"
+            :key="`grid-${label}`"
+            class="dashboard-chart__grid-line"
+            :style="{ top: yAxisGridTop(index) }"
+          ></div>
           <svg viewBox="0 0 1000 240" preserveAspectRatio="none" aria-hidden="true">
             <polyline :points="businessTrendPoints" />
             <polyline class="is-warning" :points="warningTrendPoints" />
@@ -341,12 +346,19 @@ const trendDates = computed(() => {
 
 const trendMax = computed(() => {
   const points = dashboard.value.trend.points || [];
-  return Math.max(...points.flatMap((item) => [item.businessCount, item.warningCount]), 1);
+  const dataMax = Math.max(...points.flatMap((item) => [item.businessCount, item.warningCount]), 0);
+  const step = niceAxisStep(dataMax);
+  return Math.max(step, Math.ceil(dataMax / step) * step);
 });
 
 const yAxisLabels = computed(() => {
   const max = trendMax.value;
-  return [max, Math.round(max * 0.8), Math.round(max * 0.6), Math.round(max * 0.4), Math.round(max * 0.2), 0];
+  const step = niceAxisStep(max);
+  const labels = [];
+  for (let value = max; value >= 0; value -= step) {
+    labels.push(value);
+  }
+  return labels[labels.length - 1] === 0 ? labels : [...labels, 0];
 });
 
 const businessTrendPoints = computed(() => buildPolyline("businessCount"));
@@ -354,6 +366,24 @@ const warningTrendPoints = computed(() => buildPolyline("warningCount"));
 
 function formatNumber(value) {
   return Number(value || 0).toLocaleString("zh-CN");
+}
+
+function niceAxisStep(max) {
+  const value = Math.max(Number(max) || 0, 1);
+  if (value <= 5) return 1;
+
+  const roughStep = value / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+  const normalized = roughStep / magnitude;
+  const niceNormalized = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10;
+  const step = niceNormalized * magnitude;
+  return step < 10 ? Math.ceil(step) : step;
+}
+
+function yAxisGridTop(index) {
+  const count = yAxisLabels.value.length;
+  if (count <= 1) return "100%";
+  return `${(index / (count - 1)) * 100}%`;
 }
 
 function buildPolyline(key) {
@@ -687,8 +717,9 @@ onMounted(loadDashboard);
 }
 
 .dashboard-chart__y-axis {
-  display: grid;
-  grid-template-rows: repeat(6, 1fr);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   padding: 0 12px 34px 0;
   color: #7b8795;
   text-align: right;

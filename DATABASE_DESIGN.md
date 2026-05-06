@@ -107,6 +107,7 @@
 | real_name | varchar(20) | 是 | 真实姓名 |
 | phone | varchar(11) | 否 | 手机号 |
 | email | varchar(50) | 否 | 邮箱 |
+| avatar_url | longtext | 否 | 头像图片 data URL |
 | org_id | bigint | 是 | 所属组织 ID |
 | status | tinyint | 是 | 0 禁用，1 启用 |
 | create_time | datetime | 是 | 创建时间 |
@@ -223,9 +224,14 @@
 - `enterprise_code`
 - `enterprise_name`
 - `enterprise_type`（supplier / manufacturer）
+- `org_code`
+- `legal_person`
+- `tax_code`
 - `contact_person`
 - `contact_phone`
+- `contact_address`
 - `address`
+- `bank_info`
 - `supply_scope`
 - `status`
 - `remark`
@@ -255,9 +261,13 @@
 - `material_name`
 - `specification`
 - `unit`
+- `package_unit`
+- `package_description`
+- `brand`
 - `category_id`
 - `reference_price`
 - `manufacturer_code`
+- `supplier_code`
 - `status`
 - `remark`
 - `create_time`
@@ -365,11 +375,11 @@
 - `id`
 - `bill_type`
 - `rule_name`
-- `prefix`
-- `suffix`
-- `serial_length`
-- `start_serial_no`
-- `current_serial_no`
+- `prefix`：varchar(20)，单据号前缀；业务录入限制 10 位以内，仅支持字母、数字、符号
+- `suffix`：varchar(20)，单据号后缀；业务录入限制 10 位以内，仅支持字母、数字、符号
+- `serial_length`：int，流水号长度，1-10，默认 6
+- `start_serial_no`：bigint，起始流水号，默认 1
+- `current_serial_no`：bigint，当前流水号，按流水号长度补零展示
 - `status`
 - `create_time`
 - `update_time`
@@ -499,6 +509,7 @@
 - `storekeeper`
 - `purchaser`
 - `supplier_code`
+- `warehouse_code`
 - `receiver`
 - `delivery_no`
 - `inbound_time`
@@ -843,7 +854,26 @@
 - `handle_time`
 - `handle_remark`
 
-### 13.4 核查报告表 `t_warehouse_check_report`
+### 13.4 系统通知表 `t_system_notification`
+
+来源：库存预警与系统消息通道补齐
+
+核心字段：
+- `id`
+- `recipient_user_id`
+- `recipient_code`
+- `notify_channel`（system / sms）
+- `notify_title`
+- `notify_content`
+- `target_type`
+- `target_id`
+- `notify_status`（unread / read）
+- `delivery_status`（delivered / pending_gateway / failed）
+- `create_time`
+- `read_time`
+- `delete_flag`
+
+### 13.5 核查报告表 `t_warehouse_check_report`
 
 来源：PRD 2864、2872
 

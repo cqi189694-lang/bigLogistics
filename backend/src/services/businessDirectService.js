@@ -1,3 +1,6 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Op } from "sequelize";
 import models, { sequelize } from "../models/index.js";
 import { HttpError } from "../utils/httpError.js";
@@ -31,6 +34,7 @@ const {
   FirstWarehouseReturnMain,
   FirstWarehouseReturnDetail,
   FirstWarehouseReturnApproval,
+  FirstWarehouseReturnInboundRel,
   FirstWarehouseLossMain,
   FirstWarehouseLossDetail,
   FirstWarehouseLossApproval,
@@ -38,7 +42,16 @@ const {
   FirstWarehouseOverplusDetail,
   FirstWarehouseOverplusApproval,
   SysOperationLog,
+  SystemNotification,
+  SysOrg,
+  SysRole,
+  SysUser,
+  SysUserRole,
 } = models;
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const monthlyReportDir = path.resolve(__dirname, "../../data/generated-reports/warehouse-monthly");
 
 const orderSpecs = {
   purchase: {
@@ -157,6 +170,7 @@ const orderSpecs = {
         storekeeper: order.storekeeper || null,
         purchaser: order.purchaser || null,
         supplier_code: order.supplierCode || null,
+        warehouse_code: order.warehouseCode || null,
         receiver: order.receiver || null,
         delivery_no: order.deliveryNo || null,
         inbound_time: order.inboundTime ? new Date(order.inboundTime) : null,
@@ -177,6 +191,7 @@ const orderSpecs = {
         storekeeper: row.storekeeper,
         purchaser: row.purchaser,
         supplierCode: row.supplier_code,
+        warehouseCode: row.warehouse_code,
         totalQuantity: Number(row.total_quantity || 0),
         totalAmount: Number(row.total_amount || 0),
         createTime: toIso(row.create_time),
@@ -307,6 +322,7 @@ const orderSpecs = {
     model: FirstWarehouseReturnMain,
     detailModel: FirstWarehouseReturnDetail,
     approvalModel: FirstWarehouseReturnApproval,
+    relationModel: FirstWarehouseReturnInboundRel,
     idField: "return_id",
     whereKey: "return_no",
     codeField: "return_no",
@@ -340,6 +356,18 @@ const orderSpecs = {
         updateTime: toIso(row.update_time),
       };
     },
+    mapRelations(order) {
+      if (!order.relatedStockInNo) return [];
+      const lines = Array.isArray(order.lines) ? order.lines : [];
+      return (lines.length ? lines : [{ materialCode: "" }])
+        .filter((line) => line.materialCode)
+        .map((line) => ({
+          inbound_no: order.relatedStockInNo,
+          material_code: line.materialCode,
+          inbound_quantity: Number(line.inboundQuantity || line.quantity || 0),
+          returned_quantity: Number(line.quantity || 0),
+        }));
+    },
     mapDetail(line) {
       return {
         material_code: line.materialCode,
@@ -368,7 +396,7 @@ const orderSpecs = {
         warehouse_code: order.warehouseCode || null,
         loss_date: order.lossDate ? new Date(order.lossDate) : null,
         loss_person: order.lossPerson || null,
-        loss_reason: order.lossReason || null,
+        loss_reason: order.lossReason || order.reason || null,
         loss_status: order.status || "draft",
         total_quantity: Number(order.totalQuantity || 0),
         total_amount: Number(order.totalAmount || 0),
@@ -381,7 +409,11 @@ const orderSpecs = {
         orderNo: row.loss_no,
         mode: "manual",
         status: row.loss_status,
+        lossNo: row.loss_no,
+        lossDate: toIso(row.loss_date).slice(0, 10),
         lossPerson: row.loss_person,
+        lossReason: row.loss_reason,
+        reason: row.loss_reason,
         warehouseCode: row.warehouse_code,
         totalQuantity: Number(row.total_quantity || 0),
         totalAmount: Number(row.total_amount || 0),
@@ -417,7 +449,7 @@ const orderSpecs = {
         warehouse_code: order.warehouseCode || null,
         overflow_date: order.overflowDate ? new Date(order.overflowDate) : null,
         overflow_person: order.overflowPerson || null,
-        overflow_reason: order.overflowReason || null,
+        overflow_reason: order.overflowReason || order.reason || null,
         overflow_status: order.status || "draft",
         total_quantity: Number(order.totalQuantity || 0),
         total_amount: Number(order.totalAmount || 0),
@@ -430,7 +462,11 @@ const orderSpecs = {
         orderNo: row.overflow_no,
         mode: "manual",
         status: row.overflow_status,
+        overflowNo: row.overflow_no,
+        overflowDate: toIso(row.overflow_date).slice(0, 10),
         overflowPerson: row.overflow_person,
+        overflowReason: row.overflow_reason,
+        reason: row.overflow_reason,
         warehouseCode: row.warehouse_code,
         totalQuantity: Number(row.total_quantity || 0),
         totalAmount: Number(row.total_amount || 0),
@@ -454,9 +490,26 @@ const orderSpecs = {
   },
 };
 
+const COMPLETED_STATUSES = new Set(["approved", "completed", "success", "closed", "已审核", "已完成", "已关闭"]);
+const MONTHLY_ACTIONS = new Set(["preClose", "cancelPreClose", "close", "reverse"]);
+const DATA_QUALITY_CHECKS = [
+  ["purchase", ProcurementOrder, ProcurementOrderDetail, "order_id", "order_status", "order_no", "create_time", ""],
+  ["requisition", DepartmentMaterialApply, DepartmentMaterialApplyDetail, "apply_id", "apply_status", "apply_no", "apply_time", "parent_warehouse_code"],
+  ["stockIn", FirstWarehouseInbound, FirstWarehouseInboundDetail, "inbound_id", "inbound_status", "inbound_no", "inbound_time", "warehouse_code"],
+  ["stockOut", FirstWarehouseOutbound, FirstWarehouseOutboundDetail, "outbound_id", "outbound_status", "outbound_no", "outbound_time", "warehouse_code"],
+  ["stockCheck", FirstWarehouseCheckMain, FirstWarehouseCheckDetail, "check_id", "check_status", "check_no", "check_date", "warehouse_code"],
+  ["returnOrder", FirstWarehouseReturnMain, FirstWarehouseReturnDetail, "return_id", "return_status", "return_no", "return_date", "warehouse_code"],
+  ["lossOrder", FirstWarehouseLossMain, FirstWarehouseLossDetail, "loss_id", "loss_status", "loss_no", "loss_date", "warehouse_code"],
+  ["overflowOrder", FirstWarehouseOverplusMain, FirstWarehouseOverplusDetail, "overflow_id", "overflow_status", "overflow_no", "overflow_date", "warehouse_code"],
+];
+
 function normalizeApprovalRows(approvals = [], createTime) {
-  const fallbackCreateTime = createTime ? new Date(createTime) : now();
   return approvals.flatMap((approval) => {
+    const fallbackCreateTime = approval.createTime
+      ? new Date(approval.createTime)
+      : createTime
+        ? new Date(createTime)
+        : now();
     const nodeOrder = Number(approval.approvalNode || approval.node || 0);
     const approverStatuses =
       Array.isArray(approval.approverStatuses) && approval.approverStatuses.length
@@ -485,6 +538,10 @@ function normalizeApprovalRows(approvals = [], createTime) {
       approval_result: item.approvalResult || "pending",
       reject_reason: item.rejectReason || null,
       approval_time: item.approvalTime ? new Date(item.approvalTime) : null,
+      timeout_reminded: Number(item.timeoutReminded ?? approval.timeoutReminded ?? 0),
+      timeout_remind_time: item.timeoutRemindTime || approval.timeoutRemindTime
+        ? new Date(item.timeoutRemindTime || approval.timeoutRemindTime)
+        : null,
       create_time: fallbackCreateTime,
     }));
   });
@@ -526,6 +583,24 @@ async function replaceOrderRelations(spec, rowId, order, approvals, transaction)
       );
     }
   }
+
+  if (spec.relationModel && spec.mapRelations) {
+    await spec.relationModel.destroy({
+      where: { [spec.idField]: rowId },
+      transaction,
+    });
+
+    const rows = spec.mapRelations(order);
+    if (rows.length) {
+      await spec.relationModel.bulkCreate(
+        rows.map((item) => ({
+          [spec.idField]: rowId,
+          ...item,
+        })),
+        { transaction }
+      );
+    }
+  }
 }
 
 function now() {
@@ -541,10 +616,24 @@ function round2(value) {
   return Math.round(Number(value) * 100) / 100;
 }
 
+const FIELD_LABELS = {
+  "Material code": "物资编码",
+  "Warehouse code": "库房编码",
+  "Monthly action": "月结操作",
+  "Monthly remark": "月结说明",
+  Month: "月份",
+  "Handle remark": "处理备注",
+};
+
+function fieldLabel(fieldName) {
+  return FIELD_LABELS[fieldName] || fieldName || "字段";
+}
+
 function normalizeText(value, max, fieldName, required = false) {
   const text = String(value ?? "").trim();
-  if (required && !text) throw new HttpError(400, `${fieldName} is required`);
-  if (text.length > max) throw new HttpError(400, `${fieldName} must be at most ${max} characters`);
+  const label = fieldLabel(fieldName);
+  if (required && !text) throw new HttpError(400, `${label}不能为空`);
+  if (text.length > max) throw new HttpError(400, `${label}最多 ${max} 个字符`);
   return text;
 }
 
@@ -558,11 +647,110 @@ async function getMaterialByCode(code) {
   });
 }
 
+async function getMaterialMap(codes) {
+  const normalized = Array.from(new Set((codes || []).filter(Boolean)));
+  if (!normalized.length) return new Map();
+  const rows = await MaterialArchive.findAll({
+    where: { material_code: { [Op.in]: normalized }, delete_flag: 0 },
+  });
+  return new Map(rows.map((row) => [row.material_code, row]));
+}
+
+function materialNameOf(row) {
+  return row?.material_name || "";
+}
+
 async function getWarehouseByCode(code) {
   const row = await FirstWarehouseArchive.findOne({
     where: { warehouse_code: code, delete_flag: 0 },
   });
   return ensureWarehouseSealState(row);
+}
+
+function flagAsNumber(value) {
+  return value === true || Number(value) === 1 ? 1 : 0;
+}
+
+function mapWarehouseSummary(item) {
+  return {
+    code: item.warehouse_code,
+    name: item.warehouse_name,
+    manager: item.manager_user_id,
+    status: item.warehouse_status || "normal",
+    monthlyState: item.warehouse_status || "unclosed",
+    lastMonthlyTime: toIso(item.last_monthly_time),
+    sealUntil: toIso(item.seal_end_time),
+    receiveConfirmFlag: flagAsNumber(item.receive_confirm_flag),
+    monthlyAuthFlag: flagAsNumber(item.monthly_auth_flag),
+    unfinishedRestrictFlag: flagAsNumber(item.unfinished_restrict_flag),
+    userPermissionFlag: flagAsNumber(item.user_permission_flag),
+    enabled: item.status,
+  };
+}
+
+function monthToken(value) {
+  const text = String(value || "").trim();
+  return /^\d{4}-\d{2}/.test(text) ? text.slice(0, 7) : new Date().toISOString().slice(0, 7);
+}
+
+function toDateOnly(value) {
+  return toIso(value).slice(0, 10);
+}
+
+function rowMatchesMonth(row, month, dateField = "create_time") {
+  if (!month) return true;
+  return toIso(row[dateField] || row.create_time).startsWith(month);
+}
+
+function rowMatchesWarehouse(row, warehouseCode, warehouseField = "") {
+  if (!warehouseCode) return true;
+  if (!warehouseField) return false;
+  return String(row[warehouseField] || "") === warehouseCode;
+}
+
+async function getMonthlyRows(warehouseCode, month = "") {
+  const where = { warehouse_code: warehouseCode };
+  if (month) {
+    const [year, monthNo] = month.split("-");
+    where.monthly_year = Number(year);
+    where.monthly_month = Number(monthNo);
+  }
+  return WarehouseMonthlyRecord.findAll({
+    where,
+    order: [["operate_time", "ASC"], ["id", "ASC"]],
+  });
+}
+
+function latestMonthlyAction(rows) {
+  return rows
+    .filter((item) => MONTHLY_ACTIONS.has(item.monthly_type) && (item.monthly_status || "success") === "success")
+    .sort((a, b) => new Date(a.operate_time || 0).getTime() - new Date(b.operate_time || 0).getTime())
+    .pop() || null;
+}
+
+async function getLatestClosedMonth(warehouseCode) {
+  const rows = await WarehouseMonthlyRecord.findAll({
+    where: { warehouse_code: warehouseCode, monthly_type: "close", monthly_status: "success" },
+    order: [["monthly_year", "DESC"], ["monthly_month", "DESC"], ["operate_time", "DESC"]],
+  });
+  return rows[0] || null;
+}
+
+async function hasWarehouseBusinessAfterMonth(warehouseCode, month) {
+  const checks = [
+    [DepartmentMaterialApply, "parent_warehouse_code", "apply_time"],
+    [FirstWarehouseInbound, "warehouse_code", "inbound_time"],
+    [FirstWarehouseOutbound, "warehouse_code", "outbound_time"],
+    [FirstWarehouseCheckMain, "warehouse_code", "check_date"],
+    [FirstWarehouseReturnMain, "warehouse_code", "return_date"],
+    [FirstWarehouseLossMain, "warehouse_code", "loss_date"],
+    [FirstWarehouseOverplusMain, "warehouse_code", "overflow_date"],
+  ];
+  for (const [model, warehouseField, dateField] of checks) {
+    const rows = await model.findAll({ where: { delete_flag: 0, [warehouseField]: warehouseCode } });
+    if (rows.some((row) => toIso(row[dateField] || row.create_time).slice(0, 7) > month)) return true;
+  }
+  return false;
 }
 
 async function ensureWarehouseSealState(row) {
@@ -582,11 +770,15 @@ async function ensureWarehouseSealState(row) {
   return row;
 }
 
-function mapWarningConfig(row) {
+function mapWarningConfig(row, extras = {}) {
   return {
     id: row.id,
     materialCode: row.material_code,
+    materialName: extras.materialName || "",
     warehouseCode: row.warehouse_code,
+    currentQty: extras.currentQty === undefined || extras.currentQty === null
+      ? null
+      : Number(extras.currentQty || 0),
     minQty: Number(row.min_stock || 0),
     maxQty: Number(row.max_stock || 0),
     warningMode: row.warning_mode || "",
@@ -598,11 +790,12 @@ function mapWarningConfig(row) {
   };
 }
 
-function mapWarningRecord(row) {
+function mapWarningRecord(row, extras = {}) {
   return {
     id: row.id,
     configId: row.config_id,
     materialCode: row.material_code,
+    materialName: extras.materialName || "",
     warehouseCode: row.warehouse_code,
     warningType: row.warning_type,
     currentQty: Number(row.current_stock_qty || 0),
@@ -661,8 +854,49 @@ async function appendBusinessLog(operateType, targetType, targetId, operateConte
   });
 }
 
+function resolveNotifyChannel(notifyMode) {
+  const mode = String(notifyMode || "system").trim().toLowerCase();
+  if (mode === "sms") return "sms";
+  return "system";
+}
+
+async function appendSystemNotification({
+  recipientUserId = null,
+  recipientCode = "",
+  channel = "system",
+  title,
+  content,
+  targetType,
+  targetId,
+  deliveryStatus = "delivered",
+}) {
+  if (!SystemNotification) return null;
+  return SystemNotification.create({
+    recipient_user_id: recipientUserId,
+    recipient_code: recipientCode || "",
+    notify_channel: channel,
+    notify_title: title,
+    notify_content: content,
+    target_type: targetType,
+    target_id: targetId,
+    notify_status: "unread",
+    delivery_status: deliveryStatus,
+    create_time: now(),
+    read_time: null,
+    delete_flag: 0,
+  });
+}
+
+async function sumDetailQuantity(mainModel, detailModel, idField, mainWhere, materialCode, quantityField) {
+  const mains = await mainModel.findAll({ where: { delete_flag: 0, ...mainWhere } });
+  const ids = mains.map((item) => item.id);
+  if (!ids.length) return 0;
+  const details = await detailModel.findAll({ where: { [idField]: { [Op.in]: ids }, material_code: materialCode } });
+  return details.reduce((sum, row) => sum + Number(row[quantityField] || 0), 0);
+}
+
 async function getCurrentStockQty(materialCode, warehouseCode) {
-  const rows = await InventoryOpening.findAll({
+  const openings = await InventoryOpening.findAll({
     where: {
       material_code: materialCode,
       warehouse_code: warehouseCode,
@@ -670,38 +904,214 @@ async function getCurrentStockQty(materialCode, warehouseCode) {
     },
   });
 
-  return round2(rows.reduce((sum, row) => sum + Number(row.opening_qty || 0), 0));
+  const approved = { [Op.in]: Array.from(COMPLETED_STATUSES) };
+  const openingQty = openings.reduce((sum, row) => sum + Number(row.opening_qty || 0), 0);
+  const [inboundQty, outboundQty, returnQty, lossQty, overflowQty, stockCheckDiffQty] = await Promise.all([
+    sumDetailQuantity(
+      FirstWarehouseInbound,
+      FirstWarehouseInboundDetail,
+      "inbound_id",
+      { warehouse_code: warehouseCode, inbound_status: approved },
+      materialCode,
+      "inbound_quantity"
+    ),
+    sumDetailQuantity(
+      FirstWarehouseOutbound,
+      FirstWarehouseOutboundDetail,
+      "outbound_id",
+      { warehouse_code: warehouseCode, outbound_status: approved },
+      materialCode,
+      "outbound_quantity"
+    ),
+    sumDetailQuantity(
+      FirstWarehouseReturnMain,
+      FirstWarehouseReturnDetail,
+      "return_id",
+      { warehouse_code: warehouseCode, return_status: approved },
+      materialCode,
+      "return_quantity"
+    ),
+    sumDetailQuantity(
+      FirstWarehouseLossMain,
+      FirstWarehouseLossDetail,
+      "loss_id",
+      { warehouse_code: warehouseCode, loss_status: approved },
+      materialCode,
+      "loss_quantity"
+    ),
+    sumDetailQuantity(
+      FirstWarehouseOverplusMain,
+      FirstWarehouseOverplusDetail,
+      "overflow_id",
+      { warehouse_code: warehouseCode, overflow_status: approved },
+      materialCode,
+      "overflow_quantity"
+    ),
+    sumDetailQuantity(
+      FirstWarehouseCheckMain,
+      FirstWarehouseCheckDetail,
+      "check_id",
+      { warehouse_code: warehouseCode, check_status: approved },
+      materialCode,
+      "diff_quantity"
+    ),
+  ]);
+
+  return round2(openingQty + inboundQty - outboundQty - returnQty - lossQty + overflowQty + stockCheckDiffQty);
 }
 
-async function buildPendingIssues(month = "") {
-  const checks = [
-    ["purchase", ProcurementOrder, "order_status", "order_no"],
-    ["requisition", DepartmentMaterialApply, "apply_status", "apply_no"],
-    ["stockIn", FirstWarehouseInbound, "inbound_status", "inbound_no"],
-    ["stockOut", FirstWarehouseOutbound, "outbound_status", "outbound_no"],
-    ["stockCheck", FirstWarehouseCheckMain, "check_status", "check_no"],
-    ["returnOrder", FirstWarehouseReturnMain, "return_status", "return_no"],
-    ["lossOrder", FirstWarehouseLossMain, "loss_status", "loss_no"],
-    ["overflowOrder", FirstWarehouseOverplusMain, "overflow_status", "overflow_no"],
-  ];
-
+async function buildPendingIssues(month = "", warehouseCode = "") {
   const issues = [];
-  for (const [moduleKey, model, statusField, codeField] of checks) {
+  for (const [moduleKey, model, , , statusField, codeField, dateField, warehouseField] of DATA_QUALITY_CHECKS) {
     const rows = await model.findAll({ where: { delete_flag: 0 } });
     for (const row of rows) {
       const status = String(row[statusField] || "").toLowerCase();
-      const createTime = toIso(row.create_time);
-      if (month && !createTime.startsWith(month)) continue;
-      if (!status || ["approved", "已审核", "completed", "success"].includes(status)) continue;
+      if (!rowMatchesMonth(row, month, dateField)) continue;
+      if (!rowMatchesWarehouse(row, warehouseCode, warehouseField)) continue;
+      if (!status || COMPLETED_STATUSES.has(status) || COMPLETED_STATUSES.has(row[statusField])) continue;
       issues.push({
         moduleKey,
         orderNo: row[codeField],
         status: row[statusField],
-        reason: "Uncompleted business exists",
+        warehouseCode: warehouseField ? row[warehouseField] : "",
+        reason: "存在未完成业务",
       });
     }
   }
   return issues;
+}
+
+async function countScopedBusinessRows(month = "", warehouseCode = "") {
+  let count = 0;
+  for (const [, model, , , , , dateField, warehouseField] of DATA_QUALITY_CHECKS) {
+    const rows = await model.findAll({ where: { delete_flag: 0 } });
+    count += rows.filter((row) =>
+      rowMatchesMonth(row, month, dateField) &&
+      rowMatchesWarehouse(row, warehouseCode, warehouseField)
+    ).length;
+  }
+  return count;
+}
+
+async function buildDataQualityIssues(month = "", warehouseCode = "") {
+  const issues = [];
+
+  for (const [moduleKey, model, detailModel, idField, , codeField, dateField, warehouseField] of DATA_QUALITY_CHECKS) {
+    const rows = await model.findAll({ where: { delete_flag: 0 } });
+    for (const row of rows) {
+      if (!rowMatchesMonth(row, month, dateField)) continue;
+      if (!rowMatchesWarehouse(row, warehouseCode, warehouseField)) continue;
+
+      const details = await detailModel.findAll({ where: { [idField]: row.id } });
+      if (!details.length) {
+        issues.push({
+          moduleKey,
+          orderNo: row[codeField],
+          status: row.status || "",
+          warehouseCode: warehouseField ? row[warehouseField] : "",
+          reason: "业务明细缺失",
+        });
+        continue;
+      }
+
+      const badLine = details.find((line) => {
+        const materialCode = String(line.material_code || "").trim();
+        const quantityKey = Object.keys(line.dataValues || {}).find((key) => key.endsWith("_quantity") || key === "diff_quantity");
+        const quantity = quantityKey ? Number(line[quantityKey]) : 0;
+        return !materialCode || Number.isNaN(quantity) || (quantityKey !== "diff_quantity" && quantity < 0);
+      });
+      if (badLine) {
+        issues.push({
+          moduleKey,
+          orderNo: row[codeField],
+          status: row.status || "",
+          warehouseCode: warehouseField ? row[warehouseField] : "",
+          reason: "业务明细存在无效物资或数量",
+        });
+      }
+    }
+  }
+
+  const warningConfigs = await StockWarningConfig.findAll({
+    where: {
+      delete_flag: 0,
+      ...(warehouseCode ? { warehouse_code: warehouseCode } : {}),
+    },
+  });
+  for (const config of warningConfigs) {
+    const minStock = Number(config.min_stock ?? 0);
+    const maxStock = Number(config.max_stock ?? 0);
+    if (minStock < 0 || maxStock < 0 || minStock >= maxStock) {
+      issues.push({
+        moduleKey: "warningConfig",
+        orderNo: `${config.material_code}/${config.warehouse_code}`,
+        status: config.is_valid ? "valid" : "disabled",
+        warehouseCode: config.warehouse_code,
+        reason: "库存预警阈值无效",
+      });
+    }
+  }
+
+  return issues;
+}
+
+async function buildMonthlyBusinessSummary(month = "", warehouseCode = "") {
+  const rows = [];
+  for (const [moduleKey, model, , , statusField, , dateField, warehouseField] of DATA_QUALITY_CHECKS) {
+    const data = await model.findAll({ where: { delete_flag: 0 } });
+    const scoped = data.filter((row) =>
+      rowMatchesMonth(row, month, dateField) &&
+      rowMatchesWarehouse(row, warehouseCode, warehouseField)
+    );
+    rows.push({
+      moduleKey,
+      total: scoped.length,
+      completed: scoped.filter((row) => {
+        const status = String(row[statusField] || "").toLowerCase();
+        return COMPLETED_STATUSES.has(status) || COMPLETED_STATUSES.has(row[statusField]);
+      }).length,
+      pending: scoped.filter((row) => {
+        const status = String(row[statusField] || "").toLowerCase();
+        return !COMPLETED_STATUSES.has(status) && !COMPLETED_STATUSES.has(row[statusField]);
+      }).length,
+    });
+  }
+  return rows;
+}
+
+function safeFilePart(value) {
+  return String(value || "unknown").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "unknown";
+}
+
+async function writeMonthlyReportFile({ warehouse, warehouseCode, month, action, actor, issues }) {
+  await fs.mkdir(monthlyReportDir, { recursive: true });
+  const fileName = `warehouse-monthly-${safeFilePart(warehouseCode)}-${safeFilePart(month)}-${safeFilePart(action)}-${Date.now()}.json`;
+  const filePath = path.join(monthlyReportDir, fileName);
+  const report = {
+    reportType: "warehouse-monthly",
+    generatedAt: now().toISOString(),
+    warehouseCode,
+    warehouseName: warehouse?.warehouse_name || warehouseCode,
+    month,
+    action,
+    actor,
+    summary: await buildMonthlyBusinessSummary(month, warehouseCode),
+    issues,
+  };
+  await fs.writeFile(filePath, JSON.stringify(report, null, 2), "utf8");
+  return `warehouse-monthly/${fileName}`;
+}
+
+async function removeMonthlyReportFile(reportUrl) {
+  const fileName = path.basename(String(reportUrl || "").trim());
+  if (!fileName) return false;
+  try {
+    await fs.unlink(path.join(monthlyReportDir, fileName));
+    return true;
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
 }
 
 export async function getBusinessOverviewDirect() {
@@ -719,6 +1129,9 @@ export async function getBusinessOverviewDirect() {
     overflowCount,
     warningCount,
     workflows,
+    users,
+    organizations,
+    userRoles,
   ] = await Promise.all([
     MaterialArchive.findAll({
       where: { delete_flag: 0 },
@@ -741,7 +1154,23 @@ export async function getBusinessOverviewDirect() {
       },
     }),
     getWorkflowSnapshot(),
+    SysUser.findAll({ where: { delete_flag: 0 }, order: [["id", "ASC"]] }),
+    SysOrg.findAll({ where: { delete_flag: 0 }, order: [["id", "ASC"]] }),
+    SysUserRole.findAll({
+      include: [{ model: SysRole, as: "role", attributes: ["role_name"], required: false }],
+      order: [["user_id", "ASC"]],
+    }),
   ]);
+
+  const orgNameById = new Map(organizations.map((item) => [Number(item.id), item.org_name]));
+  const roleNamesByUserId = new Map();
+  for (const binding of userRoles) {
+    const userId = Number(binding.user_id);
+    const roleName = binding.role?.role_name;
+    if (!roleName) continue;
+    if (!roleNamesByUserId.has(userId)) roleNamesByUserId.set(userId, []);
+    roleNamesByUserId.get(userId).push(roleName);
+  }
 
   return {
     materials: materials.map((item) => ({
@@ -763,16 +1192,22 @@ export async function getBusinessOverviewDirect() {
       contactInfo: item.contact_phone || "",
       enabled: item.status,
     })),
-    warehouses: (await Promise.all(warehouses.map((item) => ensureWarehouseSealState(item)))).map((item) => ({
-      code: item.warehouse_code,
-      name: item.warehouse_name,
-      manager: item.manager_user_id,
-      status: item.warehouse_status || "normal",
-      monthlyState: item.warehouse_status || "unclosed",
-      lastMonthlyTime: toIso(item.last_monthly_time),
-      sealUntil: toIso(item.seal_end_time),
-      enabled: item.status,
+    users: users.map((item) => ({
+      id: item.id,
+      username: item.username,
+      realName: item.real_name,
+      orgId: item.org_id,
+      orgName: orgNameById.get(Number(item.org_id)) || "",
+      status: item.status,
+      roleNames: roleNamesByUserId.get(Number(item.id)) || [],
     })),
+    organizations: organizations.map((item) => ({
+      id: item.id,
+      orgCode: item.org_code,
+      orgName: item.org_name,
+      parentId: item.parent_id,
+    })),
+    warehouses: (await Promise.all(warehouses.map((item) => ensureWarehouseSealState(item)))).map(mapWarehouseSummary),
     workflows,
     stats: {
       purchaseCount,
@@ -793,7 +1228,13 @@ export async function listWarningConfigsDirect() {
     where: { delete_flag: 0 },
     order: [["id", "DESC"]],
   });
-  return rows.map(mapWarningConfig);
+  const materialMap = await getMaterialMap(rows.map((row) => row.material_code));
+  return Promise.all(rows.map(async (row) =>
+    mapWarningConfig(row, {
+      materialName: materialNameOf(materialMap.get(row.material_code)),
+      currentQty: await getCurrentStockQty(row.material_code, row.warehouse_code),
+    })
+  ));
 }
 
 export async function saveWarningConfigDirect(payload) {
@@ -801,15 +1242,15 @@ export async function saveWarningConfigDirect(payload) {
   const warehouseCode = normalizeText(payload.warehouseCode, 20, "Warehouse code", true);
   const minQty = Number(payload.minQty);
   const maxQty = Number(payload.maxQty);
-  if (minQty < 0 || maxQty < 0) throw new HttpError(400, "Warning quantity cannot be negative");
-  if (minQty >= maxQty) throw new HttpError(400, "Minimum stock cannot be greater than or equal to maximum stock");
+  if (minQty < 0 || maxQty < 0) throw new HttpError(400, "预警库存数量不能为负数");
+  if (minQty >= maxQty) throw new HttpError(400, "最低库存必须小于最高库存");
 
   const [material, warehouse] = await Promise.all([
     getMaterialByCode(materialCode),
     getWarehouseByCode(warehouseCode),
   ]);
-  if (!material || Number(material.status) !== 1) throw new HttpError(400, "Material is invalid or disabled");
-  if (!warehouse || Number(warehouse.status) !== 1) throw new HttpError(400, "Warehouse is invalid or disabled");
+  if (!material || Number(material.status) !== 1) throw new HttpError(400, "物资不存在或已停用");
+  if (!warehouse || Number(warehouse.status) !== 1) throw new HttpError(400, "库房不存在或已停用");
 
   let row = await StockWarningConfig.findOne({
     where: { material_code: materialCode, warehouse_code: warehouseCode, delete_flag: 0 },
@@ -840,18 +1281,27 @@ export async function saveWarningConfigDirect(payload) {
   }
 
   await appendBusinessLog("warningConfig", "warehouse", row.id, `${materialCode}:${warehouseCode}`, payload.actor || "system");
-  return mapWarningConfig(row);
+  return mapWarningConfig(row, {
+    materialName: materialNameOf(material),
+    currentQty: await getCurrentStockQty(materialCode, warehouseCode),
+  });
 }
 
 export async function deleteWarningConfigDirect(id) {
   const row = await StockWarningConfig.findOne({ where: { id: Number(id), delete_flag: 0 } });
-  if (!row) throw new HttpError(404, "Warning config not found");
+  if (!row) throw new HttpError(404, "预警配置不存在");
   await row.update({ delete_flag: 1, is_valid: 0, update_time: now() });
   await appendBusinessLog("deleteWarningConfig", "warehouse", row.id, `${row.material_code}:${row.warehouse_code}`, "system");
-  return mapWarningConfig(row);
+  const material = await getMaterialByCode(row.material_code);
+  return mapWarningConfig(row, {
+    materialName: materialNameOf(material),
+    currentQty: await getCurrentStockQty(row.material_code, row.warehouse_code),
+  });
 }
 
-export async function runWarningScanDirect() {
+export async function runWarningScanDirect(options = {}) {
+  const actor = options.actor || "system";
+  const source = options.source || "manual";
   const configs = await StockWarningConfig.findAll({
     where: { delete_flag: 0, is_valid: 1 },
     order: [["id", "DESC"]],
@@ -873,6 +1323,7 @@ export async function runWarningScanDirect() {
       order: [["id", "DESC"]],
     });
 
+    let shouldNotify = false;
     if (!row) {
       row = await StockWarningRecord.create({
         config_id: config.id,
@@ -883,7 +1334,9 @@ export async function runWarningScanDirect() {
         warning_time: now(),
         warning_status: "open",
       });
+      shouldNotify = true;
     } else {
+      shouldNotify = row.warning_type !== warningType;
       await row.update({
         warning_type: warningType,
         current_stock_qty: currentQty,
@@ -891,7 +1344,34 @@ export async function runWarningScanDirect() {
       });
     }
 
-    records.push(mapWarningRecord(row));
+    if (shouldNotify) {
+      const [material, warehouse] = await Promise.all([
+        getMaterialByCode(config.material_code),
+        getWarehouseByCode(config.warehouse_code),
+      ]);
+      const notifyChannel = resolveNotifyChannel(config.notify_mode);
+      const warningTypeText = warningType === "low" ? "\u4f4e\u5e93\u5b58" : "\u8d85\u4e0a\u9650";
+      const notification = await appendSystemNotification({
+        recipientUserId: warehouse?.manager_user_id || null,
+        recipientCode: warehouse?.manager_user_id ? String(warehouse.manager_user_id) : config.warehouse_code,
+        channel: notifyChannel,
+        title: "\u5e93\u5b58\u9884\u8b66\u901a\u77e5",
+        content: `${warehouse?.warehouse_name || config.warehouse_code} ${config.material_code}/${materialNameOf(material) || "-"} \u5f53\u524d\u5e93\u5b58 ${currentQty}\uff0c\u89e6\u53d1${warningTypeText}\u9884\u8b66\u3002`,
+        targetType: "stockWarningRecord",
+        targetId: row.id,
+        deliveryStatus: notifyChannel === "sms" ? "pending_gateway" : "delivered",
+      });
+      await appendBusinessLog(
+        "stockWarningNotify",
+        "stockWarningRecord",
+        row.id,
+        `${source}:${notifyChannel}:${notification?.id || "-"}:${config.material_code}:${config.warehouse_code}:${warningType}:${currentQty}`,
+        actor
+      );
+    }
+
+    const material = await getMaterialByCode(config.material_code);
+    records.push(mapWarningRecord(row, { materialName: materialNameOf(material) }));
   }
 
   return records;
@@ -904,7 +1384,10 @@ export async function listWarningRecordsDirect(query = {}) {
     where,
     order: [["warning_time", "DESC"]],
   });
-  const data = rows.map(mapWarningRecord);
+  const materialMap = await getMaterialMap(rows.map((row) => row.material_code));
+  const data = rows.map((row) =>
+    mapWarningRecord(row, { materialName: materialNameOf(materialMap.get(row.material_code)) })
+  );
   const keyword = String(query.keyword || "").trim().toLowerCase();
   if (!keyword) return data;
   return data.filter((item) =>
@@ -914,20 +1397,21 @@ export async function listWarningRecordsDirect(query = {}) {
 
 export async function handleWarningRecordDirect(id, payload = {}) {
   const row = await StockWarningRecord.findOne({ where: { id: Number(id) } });
-  if (!row) throw new HttpError(404, "Warning record not found");
-  if (row.warning_status === "handled") throw new HttpError(400, "Warning record is already handled");
+  if (!row) throw new HttpError(404, "预警记录不存在");
+  if (row.warning_status === "handled") throw new HttpError(400, "预警记录已处理");
   await row.update({
     warning_status: "handled",
     handle_user: payload.actor || "system",
     handle_time: now(),
     handle_remark: normalizeText(payload.remark, 100, "Handle remark"),
   });
-  return mapWarningRecord(row);
+  const material = await getMaterialByCode(row.material_code);
+  return mapWarningRecord(row, { materialName: materialNameOf(material) });
 }
 
 export async function deleteWarningRecordDirect(id) {
   const row = await StockWarningRecord.findOne({ where: { id: Number(id) } });
-  if (!row) throw new HttpError(404, "Warning record not found");
+  if (!row) throw new HttpError(404, "预警记录不存在");
   await row.destroy();
   await appendBusinessLog(
     "deleteWarningRecord",
@@ -941,17 +1425,28 @@ export async function deleteWarningRecordDirect(id) {
 
 export async function runOneClickCheckDirect(payload = {}) {
   const month = String(payload.month || "").trim();
-  const issues = await buildPendingIssues(month);
+  const warehouseCode = String(payload.warehouseCode || "").trim();
+  const scope = payload.scope || (warehouseCode ? "warehouse" : "all");
+  const scopedWarehouseCode = scope === "warehouse" ? warehouseCode : "";
+  if (scope === "warehouse" && !(await getWarehouseByCode(scopedWarehouseCode))) {
+    throw new HttpError(400, "库房不存在或已停用");
+  }
+  const pendingIssues = await buildPendingIssues(month, scopedWarehouseCode);
+  const dataIssues = await buildDataQualityIssues(month, scopedWarehouseCode);
+  const businessCount = await countScopedBusinessRows(month, scopedWarehouseCode);
+  const issues = [...pendingIssues, ...dataIssues];
   const row = await WarehouseCheckReport.create({
-    check_scope: payload.scope || "all",
-    warehouse_code: String(payload.warehouseCode || "").trim() || null,
+    check_scope: scope,
+    warehouse_code: scopedWarehouseCode || null,
     check_type: "one-click-check",
     check_result: issues.length ? "abnormal" : "normal",
     abnormal_count: issues.length,
-    report_content: JSON.stringify({ month, issues }),
+    report_content: JSON.stringify({ month, businessCount, issues }),
     suggestion: issues.length
-      ? "Please complete or resolve pending business before monthly close."
-      : "No pending issues.",
+      ? "\u8bf7\u5148\u5904\u7406\u672a\u5b8c\u6210\u4e1a\u52a1\u548c\u6570\u636e\u8d28\u91cf\u95ee\u9898\uff0c\u518d\u6267\u884c\u6708\u7ed3\u3002"
+      : businessCount
+        ? "\u672a\u53d1\u73b0\u5f85\u5904\u7406\u95ee\u9898\u3002"
+        : "\u5f53\u524d\u8303\u56f4\u6682\u65e0\u4e1a\u52a1\u6570\u636e\u3002",
     create_user: payload.actor || "system",
     create_time: now(),
   });
@@ -970,24 +1465,71 @@ export async function runMonthlyActionDirect(payload = {}, currentUser = null) {
   const warehouseCode = normalizeText(payload.warehouseCode, 20, "Warehouse code", true);
   const action = normalizeText(payload.action, 20, "Monthly action", true);
   const actor = payload.actor || "system";
-  const month = normalizeText(payload.month, 7, "Month");
+  const month = monthToken(normalizeText(payload.month, 7, "Month"));
   const isSuperAdmin = Boolean(
     currentUser?.roles?.some((role) => Number(role.id) === 1)
   );
 
   const warehouse = await getWarehouseByCode(warehouseCode);
-  if (!warehouse) throw new HttpError(400, "Warehouse is invalid or disabled");
+  if (!warehouse) throw new HttpError(400, "库房不存在或已停用");
 
-  const openIssues = await buildPendingIssues(month);
-  if (["preClose", "close"].includes(action) && openIssues.length) {
-    throw new HttpError(400, `There are unfinished business records, ${action} is not allowed`);
+  if (MONTHLY_ACTIONS.has(action) && !flagAsNumber(warehouse.monthly_auth_flag)) {
+    throw new HttpError(403, "当前库房未开启月结权限，请先在库房档案中勾选“是否具有月结权限”。");
+  }
+
+  const monthRows = await getMonthlyRows(warehouseCode, month);
+  const latestAction = latestMonthlyAction(monthRows);
+  if (action === "preClose" && latestAction?.monthly_type === "preClose") {
+    throw new HttpError(400, "该库房本月已预月结");
+  }
+  if (action === "cancelPreClose" && latestAction?.monthly_type !== "preClose") {
+    throw new HttpError(400, "仅已预月结月份可取消预月结");
+  }
+  if (["preClose", "close"].includes(action) && latestAction?.monthly_type === "close") {
+    throw new HttpError(400, "该库房本月已正式月结");
+  }
+  if (action === "seal" && warehouse.warehouse_status === "sealed") {
+    throw new HttpError(400, "该库房已暂封");
+  }
+  if (action === "unseal" && warehouse.warehouse_status !== "sealed") {
+    throw new HttpError(400, "该库房未暂封，无需解封");
+  }
+
+  const openIssues = [
+    ...(await buildPendingIssues(month, warehouseCode)),
+    ...(await buildDataQualityIssues(month, warehouseCode)),
+  ];
+  if (["preClose", "close"].includes(action) && flagAsNumber(warehouse.unfinished_restrict_flag) && openIssues.length) {
+    throw new HttpError(400, "存在未完成或异常业务，请先处理后再操作");
   }
   if (action === "reverse" && !isSuperAdmin) {
-    throw new HttpError(403, "Only super admin can reverse monthly close");
+    throw new HttpError(403, "仅超级管理员可反月结");
+  }
+  if (action === "reverse") {
+    if (latestAction?.monthly_type !== "close") {
+      throw new HttpError(400, "仅正式月结月份可反月结");
+    }
+    const latestClosed = await getLatestClosedMonth(warehouseCode);
+    if (!latestClosed) throw new HttpError(400, "没有可反月结的月结记录");
+    const latestClosedMonth = `${latestClosed.monthly_year}-${String(latestClosed.monthly_month).padStart(2, "0")}`;
+    if (latestClosedMonth !== month) {
+      throw new HttpError(400, "只能反月结最近一次正式月结月份");
+    }
+    if (await hasWarehouseBusinessAfterMonth(warehouseCode, month)) {
+      throw new HttpError(400, "月结后已产生后续业务，不能反月结");
+    }
   }
 
   if (action === "preClose") {
     await warehouse.update({ warehouse_status: "preClosed", update_time: now() });
+  } else if (action === "cancelPreClose") {
+    await latestAction.update({
+      monthly_status: "cancelled",
+      remark: [latestAction.remark, normalizeText(payload.remark, 100, "Monthly remark") || "取消预月结"]
+        .filter(Boolean)
+        .join(" / "),
+    });
+    await warehouse.update({ warehouse_status: "normal", update_time: now() });
   } else if (action === "close") {
     await warehouse.update({
       warehouse_status: "closed",
@@ -995,24 +1537,46 @@ export async function runMonthlyActionDirect(payload = {}, currentUser = null) {
       update_time: now(),
     });
   } else if (action === "reverse") {
+    const reportRemoved = await removeMonthlyReportFile(latestAction.report_url);
+    await latestAction.update({
+      monthly_status: "reversed",
+      report_url: "",
+      remark: [
+        latestAction.remark,
+        normalizeText(payload.remark, 100, "Monthly remark") || "\u53cd\u6708\u7ed3",
+        reportRemoved
+          ? "\u6b63\u5f0f\u6708\u7ed3\u62a5\u8868\u5df2\u5220\u9664"
+          : "\u6b63\u5f0f\u6708\u7ed3\u62a5\u8868\u672a\u627e\u5230",
+      ].filter(Boolean).join(" / "),
+    });
     await warehouse.update({ warehouse_status: "normal", update_time: now() });
   } else if (action === "seal") {
     await warehouse.update({
       warehouse_status: "sealed",
+      seal_start_time: now(),
       seal_end_time: payload.sealUntil ? new Date(payload.sealUntil) : null,
       update_time: now(),
     });
   } else if (action === "unseal") {
     await warehouse.update({
       warehouse_status: "normal",
+      seal_start_time: null,
       seal_end_time: null,
       update_time: now(),
     });
   } else {
-    throw new HttpError(400, "Unsupported monthly action");
+    throw new HttpError(400, "当前月结操作暂不支持");
   }
 
   const [year, monthNo] = (month || new Date().toISOString().slice(0, 7)).split("-");
+  const reportUrl = await writeMonthlyReportFile({
+    warehouse,
+    warehouseCode,
+    month,
+    action,
+    actor,
+    issues: openIssues,
+  });
   const row = await WarehouseMonthlyRecord.create({
     warehouse_code: warehouseCode,
     monthly_year: Number(year),
@@ -1020,7 +1584,7 @@ export async function runMonthlyActionDirect(payload = {}, currentUser = null) {
     monthly_type: action,
     operate_user: actor,
     monthly_status: "success",
-    report_url: `${action}_${warehouseCode}_${Date.now()}.json`,
+    report_url: reportUrl,
     remark: normalizeText(payload.remark, 100, "Monthly remark"),
     operate_time: now(),
   });
@@ -1034,6 +1598,34 @@ export async function listMonthlyRecordsDirect() {
     order: [["operate_time", "DESC"]],
   });
   return rows.map(mapMonthlyRecord);
+}
+
+export async function downloadMonthlyReportDirect(id) {
+  const row = await WarehouseMonthlyRecord.findOne({ where: { id: Number(id) } });
+  if (!row) throw new HttpError(404, "月结记录不存在");
+  const reportUrl = String(row.report_url || "").trim();
+  if (!reportUrl) throw new HttpError(404, "月结报表文件不存在");
+  const fileName = path.basename(reportUrl);
+  let filePath = path.join(monthlyReportDir, fileName);
+  try {
+    await fs.access(filePath);
+  } catch {
+    const month = `${row.monthly_year}-${String(row.monthly_month).padStart(2, "0")}`;
+    const warehouse = await FirstWarehouseArchive.findOne({
+      where: { warehouse_code: row.warehouse_code, delete_flag: 0 },
+    });
+    const nextReportUrl = await writeMonthlyReportFile({
+      warehouse,
+      warehouseCode: row.warehouse_code,
+      month,
+      action: row.monthly_type,
+      actor: row.operate_user || "system",
+      issues: [],
+    });
+    await row.update({ report_url: nextReportUrl });
+    filePath = path.join(monthlyReportDir, path.basename(nextReportUrl));
+  }
+  return { fileName: path.basename(filePath), filePath };
 }
 
 export async function getBusinessLogsDirect() {

@@ -38,6 +38,15 @@ export default function defineFirstWarehouseReturnApproval(sequelize) {
     type: DataTypes.INTEGER,
     allowNull: true,
   },
+  timeout_reminded: {
+    type: DataTypes.TINYINT,
+    allowNull: false,
+    defaultValue: 0,
+  },
+  timeout_remind_time: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
   approval_result: {
     type: DataTypes.STRING(20),
     allowNull: false,

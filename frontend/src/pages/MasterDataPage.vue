@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="page-shell master-data-page">
 
     <a-alert v-if="error" type="error" show-icon closable :message="error" @close="error = ''" />
@@ -45,12 +45,11 @@
       <div class="page-toolbar" style="margin-bottom: 12px">
         <div>
           <h3 class="page-title" style="font-size: 18px">数据列表</h3>
-          <p class="page-description">{{ activeConfig.actionDescription }}</p>
         </div>
         <a-space wrap>
           <a-button @click="reloadCurrent">刷新</a-button>
           <a-button v-if="canManageCurrentModule" type="primary" @click="openCreate">{{ activeConfig.createLabel }}</a-button>
-          <a-button v-if="canManageCurrentModule && activeConfig.allowClone" :disabled="selectedRows.length !== 1" @click="cloneRecord(selectedRows[0])">克隆选中</a-button>
+          <a-button v-if="canManageCurrentModule && activeConfig.allowClone" :disabled="!selectedRows.length" @click="cloneSelectedRecords">克隆选中</a-button>
           <a-button v-if="canManageCurrentModule && activeConfig.allowImport" @click="openImportDrawer">模板导入</a-button>
           <a-button v-if="canManageCurrentModule && activeConfig.allowTemplateDesigner" @click="openTemplateDrawer">模板设计</a-button>
           <a-button v-if="canViewCurrentModule && activeConfig.allowExport" @click="runExport">导出</a-button>
@@ -64,23 +63,18 @@
         v-if="activeConfig.specialPanel === 'batch-periods'"
         class="master-special-inline"
       >
-        <span class="page-description">生成年度</span>
-        <a-input-number v-model:value="specialForms.periodYear" :min="2000" :max="2099" />
+        <span>起始年份</span>
+        <a-input-number v-model:value="specialForms.periodStartYear" :min="2000" :max="2099" />
+        <span>结束年份</span>
+        <a-input-number v-model:value="specialForms.periodEndYear" :min="2000" :max="2099" />
+        <span>期间类型</span>
+        <a-select v-model:value="specialForms.periodType" :options="periodBatchTypeOptions" style="width: 120px" />
       </div>
-      <div
-        v-if="activeConfig.specialPanel === 'rule-preview'"
-        class="master-special-inline"
-      >
-        <a-input v-model:value="specialForms.rulePrefix" placeholder="请输入编号前缀" style="width: 180px" />
-        <a-input-number v-model:value="specialForms.ruleSerial" :min="1" :max="999999" />
-      </div>
-
       <div :class="activeConfig.kind === 'tree' ? 'master-tree-layout' : 'master-table-layout'">
         <div v-if="activeConfig.kind === 'tree'" class="master-tree-sidebar">
           <div class="master-tree-sidebar__header">
             <div>
               <strong>分类树</strong>
-              <p class="page-description">点击树节点查看当前分类及其下属子分类。</p>
             </div>
             <a-space size="small">
               <a-button type="link" size="small" @click="clearCategorySelection">查看全部</a-button>
@@ -99,29 +93,35 @@
         </div>
 
         <div class="master-tree-content">
-          <a-table row-key="id" :columns="tableColumns" :data-source="pagedRows" :loading="loading" :pagination="tablePagination" :row-selection="rowSelection" :custom-row="bindTableRow" @change="handleTableChange">
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
-              <template v-else-if="column.key === 'bizStatus'"><a-tag :color="bizStatusColor(record.bizStatus)">{{ bizStatusLabel(record.bizStatus) }}</a-tag></template>
-              <template v-else-if="column.key === 'referencePrice'">{{ formatMoney(record.referencePrice) }}</template>
-              <template v-else-if="column.key === 'categoryLevel'">第 {{ record.categoryLevel || '-' }} 级</template>
-              <template v-else-if="isDateColumn(column.key)">
-                <span class="master-datetime-cell">{{ formatFieldValue(column.dataIndex || column.key, record[column.dataIndex || column.key]) }}</span>
+          <div class="master-data-table-scroll">
+            <a-table row-key="id" :columns="tableColumns" :data-source="pagedRows" :loading="loading" :pagination="tablePagination" :row-selection="rowSelection" :scroll="{ x: tableScrollX }" :custom-row="bindTableRow" @change="handleTableChange">
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
+                <template v-else-if="column.key === 'bizStatus'"><a-tag :color="displayBizStatusColor(record)">{{ displayBizStatusLabel(record) }}</a-tag></template>
+                <template v-else-if="column.key === 'referencePrice'">{{ formatMoney(record.referencePrice) }}</template>
+                <template v-else-if="column.key === 'categoryLevel'">第 {{ record.categoryLevel || '-' }} 级</template>
+                <template v-else-if="column.key === 'currentSerialNo' || column.key === 'previewCode'">{{ formatFieldValue(column.key, record[column.dataIndex || column.key], record) }}</template>
+                <template v-else-if="isFlagField(column.key)">{{ formatFlagValue(record[column.dataIndex || column.key]) }}</template>
+                <template v-else-if="isDateColumn(column.key)">
+                  <span class="master-datetime-cell">{{ formatFieldValue(column.dataIndex || column.key, record[column.dataIndex || column.key]) }}</span>
+                </template>
+                <template v-else-if="column.key === 'actions'">
+                  <a-space wrap>
+                    <a-button v-if="canShowViewRecord(record)" type="link" size="small" @click.stop="openDetail(record)">查看</a-button>
+                    <a-button v-if="canEditRecord(record)" type="link" size="small" @click.stop="openEdit(record)">编辑</a-button>
+                    <a-button v-if="canPrintSingleRecord(record)" type="link" size="small" @click.stop="printSingleRecord(record)">打印</a-button>
+                    <a-button v-if="canManageCurrentModule && activeConfig.allowClone" type="link" size="small" @click.stop="cloneRecord(record)">克隆</a-button>
+                    <a-button v-if="canToggleRecordStatus(record, 1)" type="link" size="small" :disabled="record.status === 1" @click.stop="setStatus(record, 1)">启用</a-button>
+                    <a-button v-if="canToggleRecordStatus(record, 0)" type="link" size="small" :disabled="record.status === 0" @click.stop="setStatus(record, 0)">禁用</a-button>
+                    <a-button v-if="canDeleteRecord(record)" danger type="link" size="small" @click.stop="removeRecord(record)">删除</a-button>
+                  </a-space>
+                </template>
               </template>
-              <template v-else-if="column.key === 'actions'">
-                <a-space wrap>
-                  <a-button v-if="canEditRecord(record)" type="link" size="small" @click.stop="openEdit(record)">编辑</a-button>
-                  <a-button v-if="canManageCurrentModule && activeConfig.allowClone" type="link" size="small" @click.stop="cloneRecord(record)">克隆</a-button>
-                  <a-button v-if="canToggleRecordStatus(record, 1)" type="link" size="small" :disabled="record.status === 1" @click.stop="setStatus(record, 1)">启用</a-button>
-                  <a-button v-if="canToggleRecordStatus(record, 0)" type="link" size="small" :disabled="record.status === 0" @click.stop="setStatus(record, 0)">禁用</a-button>
-                  <a-button v-if="canDeleteRecord(record)" danger type="link" size="small" @click.stop="removeRecord(record)">删除</a-button>
-                </a-space>
-              </template>
-            </template>
-          </a-table>
+            </a-table>
+          </div>
 
           <div v-if="canManageCurrentModule && activeConfig.allowBatchToggle" class="table-toolbar master-data-batch-toolbar">
-            <span class="page-description">已选 {{ selectedRows.length }} 条</span>
+            <span>已选 {{ selectedRows.length }} 条</span>
             <a-button :disabled="!selectedRows.length" @click="batchSetStatus(1)">批量启用</a-button>
             <a-button :disabled="!selectedRows.length" @click="batchSetStatus(0)">批量禁用</a-button>
           </div>
@@ -133,19 +133,42 @@
       <a-form ref="editorFormRef" layout="vertical" :model="editor.form" :rules="editorRules">
         <a-row :gutter="16">
           <a-col v-for="field in activeConfig.formFields" :key="field.key" :xs="24" :md="field.span === 24 ? 24 : 12">
-            <a-form-item :label="field.label" :name="field.key">
-              <a-input v-if="field.type === 'input'" v-model:value="editor.form[field.key]" />
+            <a-form-item :label="field.type === 'checkbox' ? undefined : field.label" :name="field.key" :class="{ 'master-switch-form-item': field.type === 'checkbox' }">
+              <a-input v-if="field.type === 'input'" v-model:value="editor.form[field.key]" :maxlength="field.maxLength" :placeholder="field.placeholder" :disabled="isFieldDisabled(field)" />
               <a-textarea v-else-if="field.type === 'textarea'" v-model:value="editor.form[field.key]" :rows="4" />
-              <a-input-number v-else-if="field.type === 'number'" v-model:value="editor.form[field.key]" :min="field.min" :max="field.max" style="width: 100%" />
-              <a-select v-else v-model:value="editor.form[field.key]" allow-clear show-search :disabled="isFieldDisabled(field)" :options="resolveOptions(field)" :filter-option="filterSelectOption" />
+              <a-input-number v-else-if="field.type === 'number'" v-model:value="editor.form[field.key]" :min="field.min" :max="field.max" :precision="field.precision" :step="field.step" :disabled="isFieldDisabled(field)" style="width: 100%" />
+              <a-date-picker
+                v-else-if="field.type === 'date'"
+                v-model:value="editor.form[field.key]"
+                value-format="YYYY-MM-DD"
+                format="YYYY-MM-DD"
+                :disabled="isFieldDisabled(field)"
+                style="width: 100%"
+              />
+              <div v-else-if="field.type === 'checkbox'" class="master-switch-field" :class="{ 'is-active': isChecked(editor.form[field.key]) }">
+                <div class="master-switch-copy">
+                  <div class="master-switch-label">{{ field.label }}</div>
+                  <div class="master-switch-state">{{ isChecked(editor.form[field.key]) ? '已开启' : '未开启' }}</div>
+                </div>
+                <a-switch
+                  :checked="isChecked(editor.form[field.key])"
+                  :disabled="isFieldDisabled(field)"
+                  checked-children="开"
+                  un-checked-children="关"
+                  :aria-label="field.label"
+                  @change="editor.form[field.key] = $event ? 1 : 0"
+                />
+              </div>
+              <a-select v-else v-model:value="editor.form[field.key]" allow-clear show-search :disabled="isFieldDisabled(field)" :options="resolveOptions(field)" :filter-option="filterSelectOption" @change="handleEditorFieldChange(field.key)" />
             </a-form-item>
           </a-col>
         </a-row>
       </a-form>
       <template #footer>
         <a-space>
-          <a-button @click="editor.visible = false">Cancel</a-button>
-          <a-button type="primary" @click="submitEditor">OK</a-button>
+          <a-button @click="editor.visible = false">取消</a-button>
+          <a-button v-if="activeConfig.specialPanel === 'rule-preview'" @click="previewRule">预览编号</a-button>
+          <a-button type="primary" @click="submitEditor">确定</a-button>
         </a-space>
       </template>
     </a-modal>
@@ -162,9 +185,6 @@
             </a-upload>
             <a-button @click="resetImportDraft">恢复示例</a-button>
           </a-space>
-        </div>
-        <div class="page-description" style="margin-top: 12px">
-          支持 `.xlsx`、`.xls`、`.csv`、`.txt`、`.json`，系统会先做字段校验、必填校验、枚举映射和重复编码校验。
         </div>
         <a-space wrap style="margin-top: 12px">
           <a-tag color="blue">来源：{{ importDrawer.fileName || '示例数据' }}</a-tag>
@@ -221,7 +241,6 @@
           </div>
           <div class="master-template-panel">
             <strong>字段面板</strong>
-            <div class="page-description" style="margin-top: 8px">拖拽字段到中间画布，或直接点击字段快速加入模板。</div>
             <div class="master-template-fields master-template-fields--stack">
               <button
                 v-for="field in templateFields"
@@ -234,7 +253,6 @@
                 @dragend="clearTemplateDragState"
               >
                 <strong>{{ field.label }}</strong>
-                <span>{{ field.key }}</span>
               </button>
             </div>
           </div>
@@ -245,7 +263,6 @@
             <div class="master-template-canvas__toolbar">
               <div>
                 <strong>拖拽画布</strong>
-                <div class="page-description" style="margin-top: 4px">支持字段拖入和画布内拖拽排序。</div>
               </div>
               <a-space>
                 <a-button size="small" @click="previewTemplate">预览提示</a-button>
@@ -260,7 +277,6 @@
                 <div class="master-template-block" :class="{ 'is-active': block.id === templateDrawer.selectedBlockId }" draggable="true" @click="templateDrawer.selectedBlockId = block.id" @dragstart="handleBlockDragStart(block.id)" @dragend="clearTemplateDragState">
                   <div class="master-template-block__meta">
                     <strong>{{ block.label }}</strong>
-                    <span>{{ block.key }}</span>
                     <span>{{ block.bold ? '加粗' : '常规' }}</span>
                   </div>
                   <div class="master-template-block__config">
@@ -322,6 +338,15 @@
         </div>
       </div>
     </a-drawer>
+
+    <UnifiedPrintDialog
+      :open="unifiedPrintDialog.visible"
+      :title="`${activeConfig.title}打印`"
+      :module-key="currentModuleKey"
+      :load-templates="loadMasterPrintTemplates"
+      :build-payload="buildMasterPrintPayload"
+      @update:open="unifiedPrintDialog.visible = $event"
+    />
   </div>
 </template>
 
@@ -331,10 +356,11 @@ import { useRoute } from "vue-router";
 import { message, Modal } from "ant-design-vue";
 import { pageErrorMessage } from "../api/http";
 import * as XLSX from "xlsx";
-import { createModuleRecord, createTemplate, deleteModuleRecord, exportModule, fetchAllModuleRecords, fetchTemplates, moduleAction, printModule, runSpecial, setDefaultTemplate, updateModuleRecord, updateTemplate } from "../api/prd";
+import { createModuleRecord, createTemplate, deleteModuleRecord, fetchAllModuleRecords, fetchTemplates, moduleAction, runSpecial, setDefaultTemplate, updateModuleRecord, updateTemplate } from "../api/prd";
+import UnifiedPrintDialog from "../components/print/UnifiedPrintDialog.vue";
 import { masterDataPageConfigs } from "../config/masterDataPageConfig";
 import { useAuth } from "../composables/useAuth";
-import { bizStatusColor, bizStatusLabel, buildCategoryTree, buildDefaultForm, buildPayload, collectCategoryDescendants, enrichRecord, filterSelectOption, formatMoney, matchesFixedFilters, sortRows } from "../utils/masterDataPage";
+import { bizStatusColor, bizStatusLabel, buildCategoryTree, buildDefaultForm, buildPayload, collectCategoryDescendants, documentRulePreviewText, documentRuleSerialText, enrichRecord, filterSelectOption, formatMoney, matchesFixedFilters, sortRows } from "../utils/masterDataPage";
 import { formatDateByKey } from "../utils/date";
 
 const route = useRoute();
@@ -355,7 +381,9 @@ const editor = reactive({ visible: false, mode: "create", record: null, form: {}
 const importDrawer = reactive({ visible: false, rowsText: "", fileName: "", sheetName: "" });
 const templateDrawer = reactive({ visible: false, templateId: undefined, templateName: "", pageTitle: "", footerNote: "", templates: [], blocks: [], selectedBlockId: undefined, dragging: null, dropIndex: null });
 const detailDrawer = reactive({ visible: false, record: null });
-const specialForms = reactive({ periodYear: new Date().getFullYear(), rulePrefix: "DOC", ruleSerial: 1 });
+const unifiedPrintDialog = reactive({ visible: false });
+const currentYear = new Date().getFullYear();
+const specialForms = reactive({ periodStartYear: currentYear, periodEndYear: currentYear, periodType: "月度" });
 const templateAlignOptions = [{ label: "左对齐", value: "left" }, { label: "居中", value: "center" }, { label: "右对齐", value: "right" }];
 const templateBoldOptions = [{ label: "常规", value: false }, { label: "加粗", value: true }];
 
@@ -389,9 +417,47 @@ function canReadConfig(config) {
   return (viewPermission && hasPermission(viewPermission)) || (managePermission && hasPermission(managePermission));
 }
 
-const optionsMap = computed(() => ({ categoryOptions: supportState.categories.map((item) => ({ label: `${item.name} (${item.code})`, value: item.id })), categoryParentOptions: supportState.categories.filter((item) => item.categoryLevel === Math.max(Number(editor.form.categoryLevel || 1) - 1, 1) && item.id !== editor.record?.id).map((item) => ({ label: `${item.name} (${item.code})`, value: item.id })), supplierOptions: supportState.enterprises.filter((item) => item.enterpriseType === "supplier").map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })), manufacturerOptions: supportState.enterprises.filter((item) => item.enterpriseType === "manufacturer").map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })), materialOptions: supportState.materials.map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })), warehouseOptions: supportState.warehouses.map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })), userOptions: supportState.users.map((item) => ({ label: `${item.realName || item.name || item.username} (${item.username || item.id})`, value: item.id })) }));
-const displayRows = computed(() => rawRecords.value.map((item) => enrichRecord(currentModuleKey.value, item, supportState)));
-const queryFilteredRows = computed(() => displayRows.value.filter((row) => matchesFixedFilters(row, activeConfig.value.fixedFilters) && activeConfig.value.queryFields.every((field) => { const value = appliedFilters[field.key]; if (value === undefined || value === null || value === "") return true; if (field.type === "select" || field.type === "number") return String(row[field.key] ?? "") === String(value); return String(row[field.key] ?? "").toLowerCase().includes(String(value).trim().toLowerCase()); })));
+const displayRows = computed(() => {
+  const rows = rawRecords.value.map((item) => enrichRecord(currentModuleKey.value, item, supportState));
+  if (currentModuleKey.value !== "material-categories") return rows;
+
+  const categoryNameById = new Map(rows.map((row) => [Number(row.id), row.name]));
+  return rows.map((row) => ({
+    ...row,
+    parentName: row.parentId ? categoryNameById.get(Number(row.parentId)) || "-" : "-",
+  }));
+});
+const categoryOptionRows = computed(() => (currentModuleKey.value === "material-categories" ? displayRows.value : supportState.categories));
+const activeSuppliers = computed(() => supportState.enterprises.filter((item) => item.enterpriseType === "supplier" && Number(item.status) === 1));
+const activeManufacturers = computed(() => supportState.enterprises.filter((item) => item.enterpriseType === "manufacturer" && Number(item.status) === 1));
+const activeMaterials = computed(() => supportState.materials.filter((item) => Number(item.status) === 1));
+const activeSupplierCodes = computed(() => new Set(activeSuppliers.value.map((item) => String(item.code))));
+const activeMaterialCodes = computed(() => new Set(activeMaterials.value.map((item) => String(item.code))));
+const materialByCode = computed(() => new Map(supportState.materials.map((item) => [String(item.code), item])));
+const optionsMap = computed(() => {
+  const categories = categoryOptionRows.value;
+  const parentLevel = Math.max(Number(editor.form.categoryLevel || 1) - 1, 1);
+  const excludedIds = editor.record ? collectCategoryDescendants(categories, editor.record.id) : new Set();
+  if (editor.record) excludedIds.add(Number(editor.record.id));
+
+  return {
+    categoryOptions: categories.map((item) => ({ label: `${item.name} (${item.code})`, value: item.id })),
+    categoryParentOptions: categories
+      .filter((item) => Number(item.categoryLevel) === parentLevel && !excludedIds.has(Number(item.id)))
+      .map((item) => ({ label: `${item.name} (${item.code})`, value: item.id })),
+    supplierOptions: activeSuppliers.value.map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })),
+    manufacturerOptions: activeManufacturers.value.map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })),
+    materialOptions: activeMaterials.value.map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })),
+    warehouseOptions: supportState.warehouses.filter((item) => Number(item.status) === 1).map((item) => ({ label: `${item.name} (${item.code})`, value: item.code })),
+    userOptions: supportState.users.filter((item) => Number(item.status ?? 1) === 1).map((item) => ({ label: `${item.realName || item.name || item.username} (${item.username || item.id})`, value: item.id })),
+  };
+});
+function canShowLinkedBusinessRow(row) {
+  if (currentModuleKey.value !== "material-supplier-catalog") return true;
+  return activeSupplierCodes.value.has(String(row.supplierCode || "")) && activeMaterialCodes.value.has(String(row.materialCode || ""));
+}
+
+const queryFilteredRows = computed(() => displayRows.value.filter((row) => canShowLinkedBusinessRow(row) && matchesFixedFilters(row, activeConfig.value.fixedFilters) && activeConfig.value.queryFields.every((field) => { const value = appliedFilters[field.key]; if (value === undefined || value === null || value === "") return true; if (field.type === "select" || field.type === "number") return String(row[field.key] ?? "") === String(value); return String(row[field.key] ?? "").toLowerCase().includes(String(value).trim().toLowerCase()); })));
 const selectedCategoryId = computed(() => Number(selectedCategoryKeys.value[0]) || null);
 const selectedCategoryRecord = computed(() => displayRows.value.find((item) => Number(item.id) === selectedCategoryId.value) || null);
 const categoryTreeData = computed(() => buildCategoryTree(displayRows.value));
@@ -409,29 +475,55 @@ const pagedRows = computed(() => {
 });
 const hasActionColumn = computed(
   () =>
-    canManageCurrentModule.value &&
-    (activeConfig.value.allowEdit !== false ||
-      activeConfig.value.allowClone ||
-      activeConfig.value.allowRowStatus ||
-      activeConfig.value.allowDelete)
+    (canManageCurrentModule.value &&
+      (activeConfig.value.allowEdit !== false ||
+        activeConfig.value.allowClone ||
+        activeConfig.value.allowRowStatus ||
+        activeConfig.value.allowDelete)) ||
+    (canViewCurrentModule.value && activeConfig.value.allowPrint && activeConfig.value.allowSinglePrint)
 );
 const tableColumns = computed(() =>
   hasActionColumn.value ? [...activeConfig.value.columns, { title: "操作", key: "actions", width: 220 }] : activeConfig.value.columns
 );
 const tablePagination = computed(() => ({ current: pagination.current, pageSize: pagination.pageSize, total: pagination.total, showSizeChanger: true, showTotal: (total) => `共 ${total} 条` }));
-const rowSelection = computed(() => canManageCurrentModule.value && (activeConfig.value.allowBatchToggle || activeConfig.value.allowClone) ? { selectedRowKeys: selectedRowKeys.value, onChange: (keys) => { selectedRowKeys.value = keys; } } : undefined);
+const rowSelection = computed(() => {
+  const needsSelection =
+    (canManageCurrentModule.value && (activeConfig.value.allowBatchToggle || activeConfig.value.allowClone)) ||
+    (canViewCurrentModule.value && activeConfig.value.allowPrint && activeConfig.value.allowSinglePrint);
+  return needsSelection ? { selectedRowKeys: selectedRowKeys.value, onChange: (keys) => { selectedRowKeys.value = keys; } } : undefined;
+});
+const tableScrollX = computed(() => {
+  const selectionWidth = rowSelection.value ? 48 : 0;
+  const columnsWidth = tableColumns.value.reduce((total, column) => {
+    const width = Number.parseInt(column.width, 10);
+    return total + (Number.isFinite(width) ? width : 140);
+  }, selectionWidth);
+  return Math.max(columnsWidth, 1000);
+});
 const selectedRows = computed(() => displayRows.value.filter((item) => selectedRowKeys.value.includes(item.id)));
 const importTemplateFields = computed(() => {
   const fieldMap = new Map();
   for (const field of activeConfig.value.formFields || []) {
-    fieldMap.set(field.key, { key: field.key, label: field.label, type: field.type || "input", required: !!field.required || (activeConfig.value.importRequired || []).includes(field.key), options: field.type === "select" ? resolveOptions(field) : [] });
+    if (field.excludeFromImport) continue;
+    fieldMap.set(field.key, {
+      key: field.key,
+      label: field.label,
+      type: field.type || "input",
+      required: !!field.required || (activeConfig.value.importRequired || []).includes(field.key),
+      options: field.type === "select" ? resolveOptions(field) : [],
+      min: field.min,
+      max: field.max,
+      precision: field.precision,
+      minMessage: field.minMessage,
+    });
   }
   for (const key of activeConfig.value.importRequired || []) {
-    if (!fieldMap.has(key)) fieldMap.set(key, { key, label: key, type: "input", required: true, options: [] });
+    if (!fieldMap.has(key)) fieldMap.set(key, { key, label: detailLabel(key), type: "input", required: true, options: [] });
   }
   for (const row of activeConfig.value.importExample || []) {
     for (const key of Object.keys(row)) {
-      if (!fieldMap.has(key)) fieldMap.set(key, { key, label: key, type: "input", required: false, options: [] });
+      const options = key === "enterpriseType" ? [{ label: "供应商", value: "supplier" }, { label: "生产厂商", value: "manufacturer" }] : [];
+      if (!fieldMap.has(key)) fieldMap.set(key, { key, label: detailLabel(key), type: options.length ? "select" : "input", required: false, options });
     }
   }
   return Array.from(fieldMap.values());
@@ -439,11 +531,87 @@ const importTemplateFields = computed(() => {
 const importRequiredLabel = computed(() => importTemplateFields.value.filter((field) => field.required).map((field) => field.label).join("、") || "无");
 
 function detailLabel(key) {
-  return ({ code: "编码", name: "名称", status: "状态", bizStatus: "业务状态", contactPerson: "联系人", contactPhone: "联系电话", address: "地址", supplyScope: "供货范围", enterpriseTypeLabel: "类型", categoryName: "分类", categoryId: "分类", categoryLevel: "层级", parentId: "上级分类", parentName: "上级分类", specification: "规格", unit: "单位", referencePrice: "参考价", manufacturerName: "生产厂商", managerName: "库管员", dictSourceLabel: "字典来源", supplierName: "供应商", supplierCode: "供应商编码", supplyMode: "供货模式", materialName: "物资名称", materialCode: "物资编码", warehouseName: "仓库名称", warehouseCode: "仓库编码", openingQty: "期初数量", startDate: "开始日期", endDate: "结束日期", prefix: "前缀", suffix: "后缀", serialLength: "流水位数", currentSerialNo: "当前流水号", updateTime: "更新时间", createTime: "创建时间", remark: "备注" })[key] || key;
+  const configField = (activeConfig.value.formFields || []).find((field) => field.key === key);
+  const configColumn = (activeConfig.value.columns || []).find((column) => (column.dataIndex || column.key) === key || column.key === key);
+  if (configField?.label) return configField.label;
+  if (configColumn?.title) return configColumn.title;
+  return ({
+    id: "记录ID",
+    code: "编码",
+    name: "名称",
+    status: "状态",
+    bizStatus: "业务状态",
+    enterpriseType: "企业类型",
+    enterpriseTypeLabel: "类型",
+    orgCode: "组织机构代码",
+    legalPerson: "法人",
+    taxCode: "税号",
+    contactPerson: "联系人",
+    contactPhone: "联系电话",
+    contactAddress: "联系地址",
+    address: "地址",
+    bankInfo: "开户银行及账号",
+    supplyScope: "供货范围",
+    categoryName: "分类",
+    categoryId: "分类",
+    categoryLevel: "层级",
+    parentId: "上级分类",
+    parentName: "上级分类",
+    specification: "规格",
+    unit: "单位",
+    packageUnit: "包装单位",
+    packageDescription: "包装说明",
+    brand: "品牌",
+    referencePrice: "参考价",
+    manufacturerCode: "生产厂商编码",
+    manufacturerName: "生产厂商",
+    supplierCode: "供应商编码",
+    supplierName: "供应商",
+    supplyMode: "供货模式",
+    warehouseLevel: "库房级别",
+    monthlySettleMode: "月结方式",
+    inboundMode: "入库方式",
+    managerUserId: "库管员",
+    managerName: "库管员",
+    receiveConfirmFlag: "移库科室是否接收确认",
+    monthlyAuthFlag: "是否具有月结权限",
+    unfinishedRestrictFlag: "是否业务未完成限制库房月结",
+    userPermissionFlag: "是否用户权限管理",
+    dictType: "字典类型",
+    dictSource: "字典来源",
+    dictSourceLabel: "字典来源",
+    materialName: "物资名称",
+    materialCode: "物资编码",
+    warehouseName: "库房名称",
+    warehouseCode: "库房编码",
+    openingQty: "期初数量",
+    startDate: "开始日期",
+    endDate: "结束日期",
+    prefix: "前缀",
+    suffix: "后缀",
+    serialLength: "流水位数",
+    startSerialNo: "起始流水号",
+    currentSerialNo: "当前流水号",
+    previewCode: "编号预览",
+    createTime: "创建时间",
+    updateTime: "更新时间",
+    remark: "备注",
+  })[key] || "字段";
 }
 
 function importFieldLabel(key) {
   return importTemplateFields.value.find((field) => field.key === key)?.label || detailLabel(key);
+}
+
+function importFieldHeaders(field) {
+  return [field.label, field.key].filter(Boolean);
+}
+
+function importRowValue(row, field) {
+  for (const header of importFieldHeaders(field)) {
+    if (Object.prototype.hasOwnProperty.call(row, header)) return row[header];
+  }
+  return undefined;
 }
 
 function formatImportIssue(issue) {
@@ -458,7 +626,7 @@ function normalizeImportRow(row, rowIndex, issues) {
   }
   const normalized = {};
   for (const field of importTemplateFields.value) {
-    const rawValue = row[field.key];
+    const rawValue = importRowValue(row, field);
     if (rawValue === undefined) continue;
     let nextValue = typeof rawValue === "string" ? rawValue.trim() : rawValue;
     if (field.type === "select" && nextValue !== "" && nextValue !== undefined && nextValue !== null) {
@@ -474,10 +642,21 @@ function normalizeImportRow(row, rowIndex, issues) {
     if (field.type === "number" && nextValue !== "" && nextValue !== undefined && nextValue !== null) nextValue = Number(nextValue);
     normalized[field.key] = nextValue;
   }
+  const knownHeaders = new Set(importTemplateFields.value.flatMap(importFieldHeaders));
+  const ignoredHeaders = new Set((activeConfig.value.formFields || []).filter((field) => field.excludeFromImport).flatMap(importFieldHeaders));
   for (const [key, value] of Object.entries(row)) {
+    if (knownHeaders.has(key) || ignoredHeaders.has(key)) continue;
     if (normalized[key] === undefined) normalized[key] = typeof value === "string" ? value.trim() : value;
   }
+  normalizeModuleImportRow(normalized);
   return normalized;
+}
+
+function normalizeModuleImportRow(row) {
+  if (currentModuleKey.value !== "inventory-opening") return row;
+  delete row.unit;
+  if (!row.bizStatus) row.bizStatus = "待审核";
+  return row;
 }
 
 const importValidation = computed(() => {
@@ -494,7 +673,18 @@ const importValidation = computed(() => {
       for (const field of importTemplateFields.value) {
         const value = row[field.key];
         if (field.required && (value === undefined || value === null || value === "")) issues.push({ row: index + 1, field: field.key, message: `必填字段“${field.label}”不能为空。` });
-        if (field.type === "number" && value !== "" && value !== undefined && value !== null && Number.isNaN(Number(value))) issues.push({ row: index + 1, field: field.key, message: `字段“${field.label}”必须为数字。` });
+        if (field.type === "number" && value !== "" && value !== undefined && value !== null) {
+          const numericValue = Number(value);
+          if (Number.isNaN(numericValue)) {
+            issues.push({ row: index + 1, field: field.key, message: `字段“${field.label}”必须为数字。` });
+          } else {
+            if (field.min !== undefined && numericValue < Number(field.min)) issues.push({ row: index + 1, field: field.key, message: field.minMessage || `字段“${field.label}”不能小于 ${field.min}。` });
+            if (field.max !== undefined && numericValue > Number(field.max)) issues.push({ row: index + 1, field: field.key, message: `字段“${field.label}”不能大于 ${field.max}。` });
+            if (field.precision !== undefined && String(value).includes(".") && String(value).split(".")[1].length > Number(field.precision)) {
+              issues.push({ row: index + 1, field: field.key, message: `字段“${field.label}”最多保留 ${field.precision} 位小数。` });
+            }
+          }
+        }
       }
       if (row.code) {
         const code = String(row.code).trim();
@@ -522,24 +712,120 @@ const importPreviewColumns = computed(() => {
   return Array.from(keys).slice(0, 8).map((key) => ({ title: importFieldLabel(key), key, dataIndex: key, width: 140, ellipsis: true }));
 });
 
-const editorRules = computed(() => Object.fromEntries((activeConfig.value.formFields || []).filter((field) => field.required).map((field) => [field.key, [{ required: true, message: `请完善${field.label}` }]])));
+const editorRules = computed(() =>
+  Object.fromEntries(
+    (activeConfig.value.formFields || [])
+      .filter((field) => field.required || field.maxLength || field.pattern || field.min !== undefined || field.max !== undefined)
+      .map((field) => {
+        const rules = [];
+        if (field.required) rules.push({ required: true, message: `请完善${field.label}` });
+        if (field.maxLength) rules.push({ max: field.maxLength, message: `${field.label}不能超过 ${field.maxLength} 个字符` });
+        if (field.pattern) rules.push({ pattern: field.pattern, message: field.patternMessage || `${field.label}格式不正确` });
+        if (field.type === "number" && field.min !== undefined) rules.push({ type: "number", min: field.min, message: field.minMessage || `${field.label}不能小于 ${field.min}` });
+        if (field.type === "number" && field.max !== undefined) rules.push({ type: "number", max: field.max, message: `${field.label}不能大于 ${field.max}` });
+        return [field.key, rules];
+      })
+  )
+);
 const templateOptions = computed(() => templateDrawer.templates.map((item) => ({ label: item.templateName, value: item.id })));
+const periodBatchTypeOptions = computed(() => {
+  const field = (activeConfig.value.formFields || []).find((item) => item.key === "bizStatus");
+  return field?.options || [];
+});
 const templateFields = computed(() => activeConfig.value.columns.filter((item) => !["status", "bizStatus", "actions"].includes(item.key)).map((item) => ({ key: item.key, label: item.title })));
 const selectedTemplateBlock = computed(() => templateDrawer.blocks.find((item) => item.id === templateDrawer.selectedBlockId) || null);
 const templatePreviewSource = computed(() => selectedRows.value[0] || pagedRows.value[0] || displayRows.value[0] || activeConfig.value.importExample?.[0] || {});
-const templatePreviewEntries = computed(() => templateDrawer.blocks.slice(0, 6).map((block) => ({ label: block.label, value: formatFieldValue(block.key, templatePreviewSource.value?.[block.key]) })));
+const templatePreviewEntries = computed(() => templateDrawer.blocks.slice(0, 6).map((block) => ({ label: block.label, value: formatFieldValue(block.key, templatePreviewSource.value?.[block.key], templatePreviewSource.value) })));
 const detailEntries = computed(() => {
   if (!detailDrawer.record) return [];
-  return Object.entries(detailDrawer.record).filter(([key, value]) => !["raw", "deleteFlag"].includes(key) && value !== undefined && value !== null && value !== "").map(([key, value]) => ({ label: detailLabel(key), value: formatFieldValue(key, value) }));
+  return Object.entries(detailDrawer.record)
+    .filter(([key, value]) => {
+      if (["raw", "deleteFlag"].includes(key)) return false;
+      if (currentModuleKey.value === "material-categories" && key === "parentId") return false;
+      return value !== undefined && value !== null && value !== "";
+    })
+    .map(([key, value]) => ({ label: detailLabel(key), value: formatFieldValue(key, value, detailDrawer.record) }));
 });
+
+function accountingPeriodDisplayType(record = {}) {
+  const type = String(record?.bizStatus ?? "").trim();
+  if (type === "月度" || type === "季度") return type;
+  const code = String(record?.code ?? "").trim();
+  if (/^\d{4}Q[1-4]$/i.test(code)) return "季度";
+  if (/^\d{6}$/.test(code)) return "月度";
+  return bizStatusLabel(record?.bizStatus);
+}
+
+function displayBizStatusLabel(record) {
+  if (currentModuleKey.value === "accounting-periods") return accountingPeriodDisplayType(record);
+  return bizStatusLabel(record?.bizStatus);
+}
+
+function displayBizStatusColor(record) {
+  if (currentModuleKey.value === "accounting-periods") {
+    return accountingPeriodDisplayType(record) === "季度" ? "purple" : "blue";
+  }
+  return bizStatusColor(record?.bizStatus);
+}
 
 function isDateColumn(key) {
   const normalized = String(key || "").toLowerCase();
   return normalized.includes("time") || normalized.includes("date") || normalized.endsWith("at");
 }
 
-function formatFieldValue(key, value) {
+function isChecked(value) {
+  return Number(value) === 1 || value === true;
+}
+
+function isFlagField(key) {
+  return (activeConfig.value.formFields || []).some((field) => field.key === key && field.type === "checkbox");
+}
+
+function formatFlagValue(value) {
+  return isChecked(value) ? "是" : "否";
+}
+
+function optionLabelByValue(key, value) {
+  const field = (activeConfig.value.formFields || []).find((item) => item.key === key);
+  if (!field || field.type !== "select") return "";
+  const option = resolveOptions(field).find((item) => String(item.value ?? "") === String(value ?? ""));
+  return option?.label || "";
+}
+
+function mappedDetailValue(key, value, record = {}) {
+  const text = String(value ?? "");
+  if (key === "status") {
+    if (Number(value) === 1) return "启用";
+    if (Number(value) === 0) return "禁用";
+    if (text === "enabled") return "启用";
+    if (text === "disabled") return "禁用";
+  }
+  if (key === "bizStatus") {
+    if (currentModuleKey.value === "accounting-periods") return accountingPeriodDisplayType(record);
+    return ({
+      normal: "正常",
+      preClosed: "预月结",
+      closed: "已月结",
+      sealed: "暂封",
+    })[text] || bizStatusLabel(value);
+  }
+  const optionLabel = optionLabelByValue(key, value);
+  if (optionLabel) return optionLabel;
+  return ({
+    enterpriseType: { supplier: "供应商", manufacturer: "生产厂商" },
+    dictSource: { system: "系统预置", custom: "自定义" },
+    warningType: { low: "低库存", high: "超上限" },
+    warningStatus: { open: "待处理", handled: "已处理" },
+  })[key]?.[text] || "";
+}
+
+function formatFieldValue(key, value, record = {}) {
+  if (currentModuleKey.value === "document-number-rules" && key === "currentSerialNo") return documentRuleSerialText(record);
+  if (currentModuleKey.value === "document-number-rules" && key === "previewCode") return value || documentRulePreviewText(record);
   if (value === undefined || value === null || value === "") return "-";
+  if (isFlagField(key)) return formatFlagValue(value);
+  const mappedValue = mappedDetailValue(key, value, record);
+  if (mappedValue) return mappedValue;
   if (typeof value === "object") return JSON.stringify(value);
   return formatDateByKey(key, value);
 }
@@ -552,14 +838,23 @@ function buildTemplateBlock(field) {
   return { id: `${field.key}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, key: field.key, label: field.label, align: "left", width: "auto", fontSize: 14, bold: false };
 }
 
+function formatImportTemplateValue(field, row = {}) {
+  const value = row[field.key] ?? row[field.label] ?? "";
+  if (field.type === "select") {
+    return (field.options || []).find((option) => String(option.value) === String(value))?.label || value;
+  }
+  return value;
+}
+
 function buildImportSheetRows() {
-  const header = importTemplateFields.value.map((field) => field.key);
-  const exampleRows = activeConfig.value.importExample?.length ? activeConfig.value.importExample : [Object.fromEntries(header.map((key) => [key, ""]))];
-  return [header, ...exampleRows.map((row) => header.map((key) => row[key] ?? ""))];
+  const fields = importTemplateFields.value;
+  const header = fields.map((field) => field.label || field.key);
+  const exampleRows = activeConfig.value.importExample?.length ? activeConfig.value.importExample : [Object.fromEntries(fields.map((field) => [field.key, ""]))];
+  return [header, ...exampleRows.map((row) => fields.map((field) => formatImportTemplateValue(field, row)))];
 }
 
 function buildImportGuideRows() {
-  return [["字段键", "字段名称", "是否必填", "字段类型", "示例值 / 可选项"], ...importTemplateFields.value.map((field) => [field.key, field.label, field.required ? "是" : "否", field.type, field.options?.length ? field.options.map((option) => `${option.label}=${option.value}`).join(" | ") : activeConfig.value.importExample?.[0]?.[field.key] ?? ""])];
+  return [["字段名称", "字段键", "是否必填", "字段类型", "示例值 / 可选项"], ...importTemplateFields.value.map((field) => [field.label, field.key, field.required ? "是" : "否", field.type, field.options?.length ? field.options.map((option) => `${option.label}=${option.value}`).join(" | ") : formatImportTemplateValue(field, activeConfig.value.importExample?.[0])])];
 }
 
 function downloadBlob(blob, fileName) {
@@ -571,23 +866,6 @@ function downloadBlob(blob, fileName) {
   URL.revokeObjectURL(url);
 }
 
-function fileNameFromDisposition(disposition, fallback) {
-  if (!disposition) return fallback;
-  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-  if (utf8Match?.[1]) return decodeURIComponent(utf8Match[1]);
-  const asciiMatch = disposition.match(/filename="?([^";]+)"?/i);
-  return asciiMatch?.[1] || fallback;
-}
-
-function readFileAsText(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("文件读取失败"));
-    reader.readAsText(file);
-  });
-}
-
 function readFileAsArrayBuffer(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -597,6 +875,24 @@ function readFileAsArrayBuffer(file) {
   });
 }
 
+function replacementCharCount(value) {
+  return (String(value || "").match(/\uFFFD/g) || []).length;
+}
+
+async function readTextFile(file) {
+  const data = await readFileAsArrayBuffer(file);
+  const utf8Text = new TextDecoder("utf-8").decode(data);
+  const utf8BadCount = replacementCharCount(utf8Text);
+  if (!utf8BadCount) return utf8Text;
+
+  try {
+    const gbText = new TextDecoder("gb18030").decode(data);
+    return replacementCharCount(gbText) < utf8BadCount ? gbText : utf8Text;
+  } catch {
+    return utf8Text;
+  }
+}
+
 function getWorkbookPrimarySheetName(workbook) {
   return workbook.SheetNames.find((name) => /数据|导入|template|data/i.test(name)) || workbook.SheetNames[0];
 }
@@ -604,13 +900,13 @@ function getWorkbookPrimarySheetName(workbook) {
 async function parseImportFile(file) {
   const extension = String(file.name.split(".").pop() || "").toLowerCase();
   if (extension === "json") {
-    const text = await readFileAsText(file);
+    const text = await readTextFile(file);
     const rows = JSON.parse(text);
     if (!Array.isArray(rows)) throw new Error("JSON 文件内容必须是数组。");
     return { rows, sheetName: "json" };
   }
   if (["csv", "txt"].includes(extension)) {
-    const text = await readFileAsText(file);
+    const text = await readTextFile(file);
     const workbook = XLSX.read(text, { type: "string" });
     const sheetName = getWorkbookPrimarySheetName(workbook);
     return { rows: XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: "", raw: false }), sheetName };
@@ -690,6 +986,7 @@ function openCreate() {
   editor.mode = "create";
   editor.record = null;
   editor.form = buildDefaultForm(activeConfig.value, selectedCategoryRecord.value);
+  syncInventoryOpeningUnit();
   editor.visible = true;
 }
 
@@ -698,6 +995,7 @@ function openEdit(record) {
   editor.mode = "edit";
   editor.record = record;
   editor.form = buildDefaultForm(activeConfig.value, selectedCategoryRecord.value, record);
+  syncInventoryOpeningUnit();
   editor.visible = true;
 }
 
@@ -726,26 +1024,65 @@ function isSystemDictionaryRecord(record) {
 }
 
 function canEditRecord(record) {
+  if (currentModuleKey.value === "accounting-periods" && Number(record?.status) === 1) return false;
   return canManageCurrentModule.value && activeConfig.value.allowEdit !== false;
+}
+
+function canShowViewRecord(record) {
+  return canViewCurrentModule.value && currentModuleKey.value === "accounting-periods" && Number(record?.status) === 1;
+}
+
+function canPrintSingleRecord(record) {
+  return Boolean(record?.id) && canViewCurrentModule.value && activeConfig.value.allowPrint && activeConfig.value.allowSinglePrint;
 }
 
 function canDeleteRecord(record) {
   if (!canManageCurrentModule.value || !activeConfig.value.allowDelete) return false;
+  if (currentModuleKey.value === "accounting-periods" && Number(record?.status) === 1) return false;
   return !isSystemDictionaryRecord(record);
 }
 
 function canToggleRecordStatus(record, _nextStatus) {
+  if (currentModuleKey.value === "accounting-periods") {
+    return canManageCurrentModule.value && activeConfig.value.allowRowStatus && Number(record?.status) !== 1 && _nextStatus === 1;
+  }
   return canManageCurrentModule.value && activeConfig.value.allowRowStatus;
 }
 
 function isFieldDisabled(field, record = editor.record) {
+  if (field.disabled) return true;
   if (field.key === "parentId" && Number(editor.form.categoryLevel || 1) === 1) return true;
   if (currentModuleKey.value === "base-dictionaries" && field.key === "dictSource" && record?.dictSource === "system") return true;
   return false;
 }
 
+function syncInventoryOpeningUnit() {
+  if (currentModuleKey.value !== "inventory-opening") return;
+  const material = materialByCode.value.get(String(editor.form.materialCode || ""));
+  editor.form.unit = material?.unit || "";
+}
+
+function handleEditorFieldChange(fieldKey) {
+  if (fieldKey === "materialCode") syncInventoryOpeningUnit();
+}
+
 function bindTableRow(record) {
   return { class: "master-data-row", onClick: () => openDetail(record) };
+}
+
+function normalizeDocumentRuleForm(form) {
+  if (currentModuleKey.value !== "document-number-rules") return form;
+  const serialLength = Number(form.serialLength || 6);
+  const startSerialNo = Number(form.startSerialNo || 1);
+  const currentSerialNo = form.currentSerialNo === "" || form.currentSerialNo == null
+    ? startSerialNo
+    : Number(form.currentSerialNo);
+  return {
+    ...form,
+    serialLength,
+    startSerialNo,
+    currentSerialNo,
+  };
 }
 
 async function submitEditor() {
@@ -756,15 +1093,15 @@ async function submitEditor() {
       const duplicated = displayRows.value.find((item) => String(item.code).trim() === String(editor.form.code).trim() && item.id !== editor.record?.id);
       if (duplicated) throw new Error(`编码 ${editor.form.code} 已存在，请更换后再保存。`);
     }
-    const payload = buildPayload(activeConfig.value, editor.form);
+    const payload = buildPayload(activeConfig.value, normalizeDocumentRuleForm(editor.form));
     if (editor.mode === "create") await createModuleRecord(currentModuleKey.value, payload);
     else await updateModuleRecord(currentModuleKey.value, editor.record.id, payload);
     message.success("保存成功");
     await Promise.all([loadSupportData(), reloadCurrent()]);
+    editor.visible = false;
   } catch (err) {
     error.value = pageErrorMessage(err, "保存失败");
   }
-  editor.visible = false;
 }
 
 function handleTableChange(nextPagination, _filters, sorter) {
@@ -828,9 +1165,23 @@ function batchSetStatus(nextStatus) {
 }
 
 async function cloneRecord(record) {
+  await cloneRecords([record], { clearSelection: false });
+}
+
+async function cloneSelectedRecords() {
+  await cloneRecords(selectedRows.value, { clearSelection: true });
+}
+
+async function cloneRecords(records, { clearSelection = false } = {}) {
+  const sourceIds = records.map((record) => record?.id).filter(Boolean);
+  if (!sourceIds.length) {
+    message.warning("请先选择需要克隆的数据");
+    return;
+  }
   try {
-    await runSpecial(currentModuleKey.value, "clone", { sourceId: record.id });
-    message.success("克隆成功");
+    await runSpecial(currentModuleKey.value, "clone", sourceIds.length === 1 ? { sourceId: sourceIds[0] } : { sourceIds });
+    if (clearSelection) selectedRowKeys.value = [];
+    message.success(sourceIds.length === 1 ? "克隆成功" : `已克隆 ${sourceIds.length} 条数据`);
     await reloadCurrent();
   } catch (err) {
     error.value = pageErrorMessage(err, "克隆失败");
@@ -859,7 +1210,7 @@ function downloadImportTemplate(format = "xlsx") {
   const dataSheet = XLSX.utils.aoa_to_sheet(buildImportSheetRows());
   const fileBaseName = `${currentModuleKey.value}-import-template`;
   if (format === "csv") {
-    downloadBlob(new Blob([XLSX.utils.sheet_to_csv(dataSheet)], { type: "text/csv;charset=utf-8;" }), `${fileBaseName}.csv`);
+    downloadBlob(new Blob(["\uFEFF", XLSX.utils.sheet_to_csv(dataSheet)], { type: "text/csv;charset=utf-8;" }), `${fileBaseName}.csv`);
     return;
   }
   const workbook = XLSX.utils.book_new();
@@ -882,27 +1233,94 @@ async function submitImport() {
 
 async function runExport() {
   try {
-    const columns = activeConfig.value.columns.map((column) => ({ key: column.key, title: column.title }));
-    const response = await exportModule(currentModuleKey.value, { format: "csv", columns: JSON.stringify(columns), ...(activeConfig.value.fixedFilters || {}) });
-    const fallbackName = `${currentModuleKey.value}-${Date.now()}.csv`;
-    const fileName = fileNameFromDisposition(response.headers?.["content-disposition"], fallbackName);
-    downloadBlob(response.data, fileName);
-    message.success(`CSV 文件已下载：${fileName}`);
+    const columns = activeConfig.value.columns
+      .map((column) => ({ key: column.dataIndex || column.key, title: column.title }))
+      .filter((column) => column.key && column.key !== "actions");
+    const sheetRows = buildExportRows(columns, sortedRows.value);
+    const fallbackName = buildExportFileName();
+    const sheet = XLSX.utils.aoa_to_sheet(sheetRows);
+    downloadBlob(new Blob(["\uFEFF", XLSX.utils.sheet_to_csv(sheet)], { type: "text/csv;charset=utf-8;" }), fallbackName);
+    message.success(`CSV 文件已下载：${fallbackName}`);
   } catch (err) {
     error.value = pageErrorMessage(err, "导出失败");
   }
 }
 
+function buildExportFileName() {
+  const timestamp = new Date()
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\..+$/, "")
+    .replace("T", "_");
+  const title = String(activeConfig.value.exportFileName || activeConfig.value.title || currentModuleKey.value).replace(/[\\/:*?"<>|]/g, "");
+  return `${title}_${timestamp}.csv`;
+}
+
+function buildExportRows(columns, rows) {
+  return [
+    columns.map((column) => column.title),
+    ...rows.map((row) => columns.map((column) => formatExportValue(column.key, row[column.key], row))),
+  ];
+}
+
+function formatExportValue(key, value, row = {}) {
+  if (currentModuleKey.value === "document-number-rules" && key === "currentSerialNo") return documentRuleSerialText(row);
+  if (currentModuleKey.value === "document-number-rules" && key === "previewCode") return value || documentRulePreviewText(row);
+  if (key === "status") {
+    if (Number(value) === 1) return "启用";
+    if (Number(value) === 0) return "禁用";
+  }
+  if (key === "bizStatus") {
+    if (currentModuleKey.value === "accounting-periods") return accountingPeriodDisplayType(row);
+    return bizStatusLabel(value);
+  }
+  if (isFlagField(key)) return formatFlagValue(value);
+  if (isDateColumn(key)) return formatDateByKey(key, value);
+  if (value === undefined || value === null) return "";
+  if (typeof value === "object") return JSON.stringify(value);
+  return value;
+}
+
 async function runPrint() {
   try {
-    const result = await printModule(currentModuleKey.value, {
-      ids: selectedRowKeys.value.length ? selectedRowKeys.value : pagedRows.value.slice(0, 5).map((item) => item.id),
-      templateId: templateDrawer.templateId,
-    });
-    message.success(`打印预览已生成，模板：${result.template?.templateName || "系统默认"}`);
+    if (!selectedRowKeys.value.length && !pagedRows.value.length) {
+      message.warning("当前暂无可打印数据");
+      return;
+    }
+    unifiedPrintDialog.visible = true;
   } catch (err) {
     error.value = pageErrorMessage(err, "打印失败");
   }
+}
+
+function printSingleRecord(record) {
+  if (!canPrintSingleRecord(record)) return;
+  selectedRowKeys.value = [record.id];
+  unifiedPrintDialog.visible = true;
+}
+
+async function loadMasterPrintTemplates() {
+  return fetchTemplates(currentModuleKey.value);
+}
+
+function buildMasterPrintPayload() {
+  const ids = selectedRowKeys.value.length
+    ? [...selectedRowKeys.value]
+    : pagedRows.value.map((item) => item.id).filter(Boolean);
+
+  if (!ids.length) {
+    throw new Error("当前暂无可打印数据");
+  }
+
+  return {
+    ids,
+    columns: activeConfig.value.columns
+      .map((column) => ({
+        key: column.dataIndex || column.key,
+        title: column.title,
+      }))
+      .filter((column) => column.key && column.key !== "actions"),
+  };
 }
 
 async function openTemplateDrawer() {
@@ -1029,9 +1447,26 @@ async function setTemplateDefault() {
 
 async function generatePeriods() {
   try {
-    const result = await runSpecial("accounting-periods", "batch-generate-periods", { year: specialForms.periodYear });
+    const startYear = Number(specialForms.periodStartYear);
+    const endYear = Number(specialForms.periodEndYear);
+    const periodType = String(specialForms.periodType || "月度").trim();
+    if (!["月度", "季度"].includes(periodType)) {
+      throw new Error("期间类型仅支持月度或季度");
+    }
+    if (endYear < startYear) {
+      throw new Error("结束年份不能早于起始年份");
+    }
+    const result = await runSpecial("accounting-periods", "batch-generate-periods", {
+      startYear,
+      endYear,
+      periodType,
+    });
     const skippedCount = result.skipped?.length || 0;
-    message.success(skippedCount ? `已生成 ${result.count} 条，跳过 ${skippedCount} 条已存在期间` : `已批量生成 ${specialForms.periodYear} 年期间`);
+    const generatedCount = result.count || 0;
+    if (generatedCount > 0) {
+      pagination.current = 1;
+    }
+    message.success(skippedCount ? `已生成 ${generatedCount} 条，跳过 ${skippedCount} 条已存在期间` : `已批量生成 ${periodType}期间 ${generatedCount} 条`);
     await reloadCurrent();
   } catch (err) {
     error.value = pageErrorMessage(err, "期间生成失败");
@@ -1040,7 +1475,13 @@ async function generatePeriods() {
 
 async function previewRule() {
   try {
-    const result = await runSpecial("document-number-rules", "preview-code", { prefix: specialForms.rulePrefix, serial: specialForms.ruleSerial });
+    const source = editor.visible ? editor.form : selectedRows.value[0];
+    if (!source) {
+      message.warning("请先选择一条规则，或在新增/编辑弹窗中预览");
+      return;
+    }
+    const payload = normalizeDocumentRuleForm(source);
+    const result = await runSpecial("document-number-rules", "preview-code", payload);
     message.success(`编号预览：${result.preview || result.code || "生成成功"}`);
   } catch (err) {
     error.value = pageErrorMessage(err, "编号预览失败");
@@ -1099,5 +1540,57 @@ onMounted(async () => {
 <style scoped>
 .master-datetime-cell {
   white-space: nowrap;
+}
+
+.master-switch-form-item {
+  margin-bottom: 16px;
+}
+
+.master-switch-field {
+  min-height: 64px;
+  padding: 12px 14px;
+  border: 1px solid #d9e2ef;
+  border-radius: 8px;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.master-switch-field:hover {
+  border-color: #91caff;
+}
+
+.master-switch-field.is-active {
+  border-color: #1677ff;
+  background: #f0f7ff;
+  box-shadow: inset 3px 0 0 #1677ff;
+}
+
+.master-switch-copy {
+  min-width: 0;
+}
+
+.master-switch-label {
+  color: #1f2937;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.master-switch-state {
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.master-switch-field.is-active .master-switch-state {
+  color: #0958d9;
+}
+
+.master-switch-field :deep(.ant-switch) {
+  flex-shrink: 0;
 }
 </style>

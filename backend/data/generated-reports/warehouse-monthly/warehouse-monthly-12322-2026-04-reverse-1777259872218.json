@@ -1,0 +1,60 @@
+{
+  "reportType": "warehouse-monthly",
+  "generatedAt": "2026-04-27T03:17:52.218Z",
+  "warehouseCode": "12322",
+  "warehouseName": "12312",
+  "month": "2026-04",
+  "action": "reverse",
+  "actor": "admin",
+  "summary": [
+    {
+      "moduleKey": "purchase",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "requisition",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "stockIn",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "stockOut",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "stockCheck",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "returnOrder",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "lossOrder",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "overflowOrder",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    }
+  ],
+  "issues": []
+}

@@ -8,6 +8,7 @@ import defineSysUserRole from "./SysUserRole.js";
 import defineSysUserPerm from "./SysUserPerm.js";
 import defineSysRolePerm from "./SysRolePerm.js";
 import defineSysOperationLog from "./SysOperationLog.js";
+import defineSystemNotification from "./SystemNotification.js";
 import defineEnterpriseArchive from "./EnterpriseArchive.js";
 import defineMaterialCategory from "./MaterialCategory.js";
 import defineMaterialArchive from "./MaterialArchive.js";
@@ -85,6 +86,7 @@ export function initModels() {
   models.SysUserPerm = defineSysUserPerm(sequelize);
   models.SysRolePerm = defineSysRolePerm(sequelize);
   models.SysOperationLog = defineSysOperationLog(sequelize);
+  models.SystemNotification = defineSystemNotification(sequelize);
   models.EnterpriseArchive = defineEnterpriseArchive(sequelize);
   models.MaterialCategory = defineMaterialCategory(sequelize);
   models.MaterialArchive = defineMaterialArchive(sequelize);
@@ -155,6 +157,7 @@ export function applyAssociations(models) {
   models.SysUserPerm.belongsTo(models.SysPermission, { foreignKey: "perm_id", as: "permission" });
   models.SysRolePerm.belongsTo(models.SysRole, { foreignKey: "role_id", as: "role" });
   models.SysRolePerm.belongsTo(models.SysPermission, { foreignKey: "perm_id", as: "permission" });
+  models.SystemNotification.belongsTo(models.SysUser, { foreignKey: "recipient_user_id", as: "recipient" });
   models.MaterialCategory.belongsTo(models.MaterialCategory, { foreignKey: "parent_id", as: "parent" });
   models.MaterialArchive.belongsTo(models.MaterialCategory, { foreignKey: "category_id", as: "category" });
   models.FirstWarehouseArchive.belongsTo(models.SysUser, { foreignKey: "manager_user_id", as: "manager" });

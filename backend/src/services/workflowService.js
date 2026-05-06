@@ -1,4 +1,4 @@
-import models from "../models/index.js";
+import models, { sequelize } from "../models/index.js";
 import { HttpError } from "../utils/httpError.js";
 
 const { AppWorkflowNode, SysUser } = models;
@@ -17,6 +17,8 @@ function groupWorkflowRows(rows) {
       approvers: [],
       mode: row.approval_mode || "serial",
       approvalTimeLimit: row.approval_time_limit == null ? null : Number(row.approval_time_limit),
+      version: Number(row.version || 1),
+      isLatest: Number(row.is_latest ?? 1) === 1,
     };
     current.approvers.push(row.approver);
     groups.set(key, current);
@@ -45,7 +47,7 @@ async function assertApproversExist(approvers) {
 
 export async function getWorkflow(scope, moduleKey) {
   const rows = await AppWorkflowNode.findAll({
-    where: { scope, module_key: moduleKey, delete_flag: 0 },
+    where: { scope, module_key: moduleKey, is_latest: 1, delete_flag: 0 },
     order: [["node_order", "ASC"], ["id", "ASC"]],
   });
   return groupWorkflowRows(rows);
@@ -53,7 +55,7 @@ export async function getWorkflow(scope, moduleKey) {
 
 export async function listWorkflowMap(scope) {
   const rows = await AppWorkflowNode.findAll({
-    where: { scope, delete_flag: 0 },
+    where: { scope, is_latest: 1, delete_flag: 0 },
     order: [["module_key", "ASC"], ["node_order", "ASC"], ["id", "ASC"]],
   });
 
@@ -103,19 +105,36 @@ export async function saveWorkflow(scope, moduleKey, workflow) {
       approver,
       approval_mode: approvalMode,
       approval_time_limit: node.approvalTimeLimit == null ? null : approvalTimeLimit,
-      enabled: 1,
-      create_time: now(),
-      update_time: now(),
       delete_flag: 0,
     }));
   });
 
   await assertApproversExist(rows.map((row) => row.approver));
 
-  await AppWorkflowNode.destroy({
-    where: { scope, module_key: moduleKey },
-  });
+  await sequelize.transaction(async (transaction) => {
+    const maxVersion = await AppWorkflowNode.max("version", {
+      where: { scope, module_key: moduleKey },
+      transaction,
+    });
+    const nextVersion = Number(maxVersion || 0) + 1;
+    const timestamp = now();
 
-  await AppWorkflowNode.bulkCreate(rows);
+    await AppWorkflowNode.update(
+      { is_latest: 0, update_time: timestamp },
+      { where: { scope, module_key: moduleKey, is_latest: 1, delete_flag: 0 }, transaction }
+    );
+
+    await AppWorkflowNode.bulkCreate(
+      rows.map((row) => ({
+        ...row,
+        version: nextVersion,
+        is_latest: 1,
+        enabled: 1,
+        create_time: timestamp,
+        update_time: timestamp,
+      })),
+      { transaction }
+    );
+  });
   return getWorkflow(scope, moduleKey);
 }

@@ -43,6 +43,10 @@ export default function defineSysUser(sequelize) {
     type: DataTypes.STRING(50),
     allowNull: true,
   },
+  avatar_url: {
+    type: DataTypes.TEXT("long"),
+    allowNull: true,
+  },
   org_id: {
     type: DataTypes.BIGINT,
     allowNull: false,

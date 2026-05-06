@@ -41,54 +41,216 @@ async function ensureWorkflowSchema() {
   const tableColumns = {
     t_app_workflow_node: {
       approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+      version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+      is_latest: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
     },
     t_procurement_approval: {
       node_order: { type: DataTypes.INTEGER, allowNull: true },
       node_name: { type: DataTypes.STRING(50), allowNull: true },
       approval_mode: { type: DataTypes.STRING(20), allowNull: true },
       approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+      timeout_reminded: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+      timeout_remind_time: { type: DataTypes.DATE, allowNull: true },
     },
     t_department_apply_approval: {
       node_order: { type: DataTypes.INTEGER, allowNull: true },
       node_name: { type: DataTypes.STRING(50), allowNull: true },
       approval_mode: { type: DataTypes.STRING(20), allowNull: true },
       approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+      timeout_reminded: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+      timeout_remind_time: { type: DataTypes.DATE, allowNull: true },
     },
     t_first_warehouse_inbound_approval: {
       node_order: { type: DataTypes.INTEGER, allowNull: true },
       node_name: { type: DataTypes.STRING(50), allowNull: true },
       approval_mode: { type: DataTypes.STRING(20), allowNull: true },
       approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+      timeout_reminded: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+      timeout_remind_time: { type: DataTypes.DATE, allowNull: true },
+    },
+    t_first_warehouse_inbound: {
+      warehouse_code: { type: DataTypes.STRING(20), allowNull: true },
     },
     t_first_warehouse_outbound_approval: {
       node_order: { type: DataTypes.INTEGER, allowNull: true },
       node_name: { type: DataTypes.STRING(50), allowNull: true },
       approval_mode: { type: DataTypes.STRING(20), allowNull: true },
       approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+      timeout_reminded: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+      timeout_remind_time: { type: DataTypes.DATE, allowNull: true },
     },
     t_first_warehouse_check_approval: {
       node_order: { type: DataTypes.INTEGER, allowNull: true },
       node_name: { type: DataTypes.STRING(50), allowNull: true },
       approval_mode: { type: DataTypes.STRING(20), allowNull: true },
       approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+      timeout_reminded: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+      timeout_remind_time: { type: DataTypes.DATE, allowNull: true },
     },
     t_first_warehouse_return_approval: {
       node_order: { type: DataTypes.INTEGER, allowNull: true },
       node_name: { type: DataTypes.STRING(50), allowNull: true },
       approval_mode: { type: DataTypes.STRING(20), allowNull: true },
       approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+      timeout_reminded: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+      timeout_remind_time: { type: DataTypes.DATE, allowNull: true },
     },
     t_first_warehouse_loss_approval: {
       node_order: { type: DataTypes.INTEGER, allowNull: true },
       node_name: { type: DataTypes.STRING(50), allowNull: true },
       approval_mode: { type: DataTypes.STRING(20), allowNull: true },
       approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+      timeout_reminded: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+      timeout_remind_time: { type: DataTypes.DATE, allowNull: true },
     },
     t_first_warehouse_overplus_approval: {
       node_order: { type: DataTypes.INTEGER, allowNull: true },
       node_name: { type: DataTypes.STRING(50), allowNull: true },
       approval_mode: { type: DataTypes.STRING(20), allowNull: true },
       approval_time_limit: { type: DataTypes.INTEGER, allowNull: true },
+      timeout_reminded: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+      timeout_remind_time: { type: DataTypes.DATE, allowNull: true },
+    },
+  };
+
+  for (const [tableName, columns] of Object.entries(tableColumns)) {
+    const currentColumns = await queryInterface.describeTable(tableName).catch(() => null);
+    if (!currentColumns) continue;
+
+    for (const [columnName, definition] of Object.entries(columns)) {
+      if (currentColumns[columnName]) continue;
+      await queryInterface.addColumn(tableName, columnName, definition);
+    }
+  }
+}
+
+async function ensureSystemNotificationSchema() {
+  const queryInterface = sequelize.getQueryInterface();
+  const currentColumns = await queryInterface.describeTable("t_system_notification").catch(() => null);
+  if (currentColumns) return;
+
+  await queryInterface.createTable("t_system_notification", {
+    id: {
+      type: DataTypes.BIGINT,
+      allowNull: false,
+      primaryKey: true,
+      autoIncrement: true,
+    },
+    recipient_user_id: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
+    },
+    recipient_code: {
+      type: DataTypes.STRING(50),
+      allowNull: true,
+    },
+    notify_channel: {
+      type: DataTypes.STRING(20),
+      allowNull: false,
+      defaultValue: "system",
+    },
+    notify_title: {
+      type: DataTypes.STRING(100),
+      allowNull: false,
+    },
+    notify_content: {
+      type: DataTypes.STRING(500),
+      allowNull: false,
+    },
+    target_type: {
+      type: DataTypes.STRING(50),
+      allowNull: true,
+    },
+    target_id: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
+    },
+    notify_status: {
+      type: DataTypes.STRING(20),
+      allowNull: false,
+      defaultValue: "unread",
+    },
+    delivery_status: {
+      type: DataTypes.STRING(20),
+      allowNull: false,
+      defaultValue: "delivered",
+    },
+    create_time: {
+      type: DataTypes.DATE,
+      allowNull: false,
+    },
+    read_time: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+    delete_flag: {
+      type: DataTypes.TINYINT,
+      allowNull: false,
+      defaultValue: 0,
+    },
+  });
+  await queryInterface.addIndex("t_system_notification", ["recipient_user_id", "notify_status"], {
+    name: "idx_system_notification_recipient_status",
+  });
+  await queryInterface.addIndex("t_system_notification", ["target_type", "target_id"], {
+    name: "idx_system_notification_target",
+  });
+}
+
+async function ensurePreSyncSchema() {
+  const queryInterface = sequelize.getQueryInterface();
+  const tableColumns = {
+    t_first_warehouse_inbound: {
+      warehouse_code: {
+        type: DataTypes.STRING(20),
+        allowNull: true,
+      },
+    },
+    t_material_archive: {
+      package_unit: {
+        type: DataTypes.STRING(20),
+        allowNull: true,
+      },
+      package_description: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+      },
+      brand: {
+        type: DataTypes.STRING(50),
+        allowNull: true,
+      },
+      supplier_code: {
+        type: DataTypes.STRING(20),
+        allowNull: true,
+      },
+    },
+    t_enterprise_archive: {
+      org_code: {
+        type: DataTypes.STRING(18),
+        allowNull: true,
+      },
+      legal_person: {
+        type: DataTypes.STRING(20),
+        allowNull: true,
+      },
+      tax_code: {
+        type: DataTypes.STRING(20),
+        allowNull: true,
+      },
+      contact_address: {
+        type: DataTypes.STRING(100),
+        allowNull: true,
+      },
+      bank_info: {
+        type: DataTypes.STRING(80),
+        allowNull: true,
+      },
+    },
+    t_sys_user: {
+      avatar_url: {
+        type: DataTypes.TEXT("long"),
+        allowNull: true,
+      },
     },
   };
 
@@ -177,6 +339,7 @@ async function seedAdminData(seed) {
         real_name: item.realName,
         phone: item.phone || "",
         email: item.email || "",
+        avatar_url: item.avatarUrl || "",
         org_id: item.orgId,
         status: Number(item.status ?? 1),
         create_time: item.createTime || now(),
@@ -387,6 +550,7 @@ async function ensureBootstrapAdmin() {
     user = await SysUser.create({
       username: "admin",
       create_time: now(),
+      avatar_url: "",
       ...payload,
     });
   }
@@ -407,12 +571,14 @@ export async function initDatabase() {
   try {
     await ensureDatabaseExists();
     await sequelize.authenticate();
+    await ensurePreSyncSchema();
 
     if (env.database.sync) {
       await sequelize.sync({ force: env.database.forceSync });
     }
 
     await ensureWorkflowSchema();
+    await ensureSystemNotificationSchema();
 
     const seed = await loadAdminSeed();
 

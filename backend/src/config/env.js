@@ -17,4 +17,12 @@ export const env = {
     forceSync: process.env.DB_FORCE_SYNC === "true",
     seedAdmin: process.env.DB_SEED_ADMIN !== "false",
   },
+  workflowReminder: {
+    enabled: process.env.WORKFLOW_REMINDER_ENABLED !== "false",
+    intervalMinutes: Number(process.env.WORKFLOW_REMINDER_INTERVAL_MINUTES || 10),
+  },
+  stockWarningScan: {
+    enabled: process.env.STOCK_WARNING_SCAN_ENABLED !== "false",
+    intervalMinutes: Number(process.env.STOCK_WARNING_SCAN_INTERVAL_MINUTES || 30),
+  },
 };

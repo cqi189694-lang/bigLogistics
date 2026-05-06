@@ -47,6 +47,27 @@ function csvFileName(moduleKey) {
   return `${moduleKey}-${stamp}.csv`;
 }
 
+function sendAttachment(res, file) {
+  res.setHeader("Content-Type", file.contentType || "application/octet-stream");
+  res.setHeader("Content-Length", Buffer.byteLength(file.content));
+  res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${encodeURIComponent(file.fileName)}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`
+  );
+  res.send(file.content);
+}
+
+function assertReportDefaultTemplateAdmin(req) {
+  if (req.params.moduleKey !== "report-center") return;
+  const isSuperAdmin = Boolean(req.currentUser?.roles?.some((role) => Number(role.id) === 1));
+  if (!isSuperAdmin) {
+    const error = new Error("仅超级管理员可设置报表中心默认模板");
+    error.status = 403;
+    throw error;
+  }
+}
+
 export function getModules(req, res) {
   res.json(success(prdService.getModuleCatalog()));
 }
@@ -213,6 +234,7 @@ export async function deleteTemplate(req, res, next) {
 
 export async function setDefaultTemplate(req, res, next) {
   try {
+    assertReportDefaultTemplateAdmin(req);
     const data = await prdService.setDefaultTemplate(req.params.moduleKey, req.params.templateId);
     res.json(success(data));
   } catch (error) {
@@ -240,7 +262,7 @@ export async function setWorkflow(req, res, next) {
 
 export async function reportQuery(req, res, next) {
   try {
-    const data = await prdService.queryReport(req.body);
+    const data = await prdService.queryReport({ ...req.body, ipAddress: req.ip });
     res.json(success(data));
   } catch (error) {
     next(error);
@@ -249,8 +271,8 @@ export async function reportQuery(req, res, next) {
 
 export async function reportExport(req, res, next) {
   try {
-    const data = await prdService.exportReport(req.body);
-    res.json(success(data));
+    const data = await prdService.exportReport({ ...req.body, ipAddress: req.ip });
+    sendAttachment(res, data);
   } catch (error) {
     next(error);
   }
@@ -258,7 +280,16 @@ export async function reportExport(req, res, next) {
 
 export async function reportPrint(req, res, next) {
   try {
-    const data = await prdService.printReport(req.body);
+    const data = await prdService.printReport({ ...req.body, ipAddress: req.ip });
+    res.json(success(data));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function reportPreview(req, res, next) {
+  try {
+    const data = await prdService.previewReport(req.body);
     res.json(success(data));
   } catch (error) {
     next(error);

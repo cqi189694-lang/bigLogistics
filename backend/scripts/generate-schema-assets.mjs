@@ -15,7 +15,12 @@ const ID = () => ({ type: "BIGINT", sequelize: "DataTypes.BIGINT", allowNull: fa
 const BIGINT = (allowNull = true) => ({ type: "BIGINT", sequelize: "DataTypes.BIGINT", allowNull });
 const INT = (allowNull = true) => ({ type: "INT", sequelize: "DataTypes.INTEGER", allowNull });
 const TINYINT = (allowNull = true, defaultValue) => ({ type: "TINYINT", sequelize: "DataTypes.TINYINT", allowNull, ...(defaultValue !== undefined ? { defaultValue } : {}) });
-const STRING = (length = 255, allowNull = true) => ({ type: `VARCHAR(${length})`, sequelize: `DataTypes.STRING(${length})`, allowNull });
+const STRING = (length = 255, allowNull = true, defaultValue) => ({
+  type: `VARCHAR(${length})`,
+  sequelize: `DataTypes.STRING(${length})`,
+  allowNull,
+  ...(defaultValue !== undefined ? { defaultValue } : {}),
+});
 const TEXT = (allowNull = true) => ({ type: "TEXT", sequelize: "DataTypes.TEXT", allowNull });
 const JSON_TYPE = (allowNull = true) => ({ type: "JSON", sequelize: "DataTypes.JSON", allowNull });
 const DATETIME = (allowNull = true) => ({ type: "DATETIME", sequelize: "DataTypes.DATE", allowNull });
@@ -83,6 +88,7 @@ const tables = [
   { tableName: "t_warehouse_monthly_record", modelName: "WarehouseMonthlyRecord", fields: { id: ID(), warehouse_code: STRING(20, false), monthly_year: INT(false), monthly_month: INT(false), monthly_type: STRING(20, false), operate_user: STRING(20), monthly_status: STRING(20), report_url: STRING(255), remark: STRING(255), operate_time: DATETIME(false) }, indexes: [{ name: "idx_warehouse_monthly_record_warehouse_code_operate_time", fields: ["warehouse_code", "operate_time"] }] },
   { tableName: "t_stock_warning_config", modelName: "StockWarningConfig", fields: { ...baseFields(), material_code: STRING(20, false), warehouse_code: STRING(20, false), min_stock: DECIMAL(14, 4), max_stock: DECIMAL(14, 4), warning_mode: STRING(20), notify_mode: STRING(20), is_valid: TINYINT(false, 1) }, indexes: [{ name: "uk_stock_warning_config_material_warehouse", unique: true, fields: ["material_code", "warehouse_code"] }, { name: "idx_stock_warning_config_valid", fields: ["is_valid"] }] },
   { tableName: "t_stock_warning_record", modelName: "StockWarningRecord", fields: { id: ID(), config_id: BIGINT(false), material_code: STRING(20, false), warehouse_code: STRING(20, false), warning_type: STRING(20, false), current_stock_qty: DECIMAL(14, 4, false), warning_time: DATETIME(false), warning_status: STRING(20), handle_user: STRING(20), handle_time: DATETIME(), handle_remark: STRING(255) }, indexes: [{ name: "idx_stock_warning_record_config_id", fields: ["config_id"] }, { name: "idx_stock_warning_record_warning_time", fields: ["warning_time"] }] },
+  { tableName: "t_system_notification", modelName: "SystemNotification", fields: { id: ID(), recipient_user_id: BIGINT(), recipient_code: STRING(50), notify_channel: STRING(20, false, "system"), notify_title: STRING(100, false), notify_content: STRING(500, false), target_type: STRING(50), target_id: BIGINT(), notify_status: STRING(20, false, "unread"), delivery_status: STRING(20, false, "delivered"), create_time: DATETIME(false), read_time: DATETIME(), delete_flag: TINYINT(false, 0) }, indexes: [{ name: "idx_system_notification_recipient_status", fields: ["recipient_user_id", "notify_status"] }, { name: "idx_system_notification_target", fields: ["target_type", "target_id"] }] },
   { tableName: "t_warehouse_check_report", modelName: "WarehouseCheckReport", fields: { id: ID(), check_scope: STRING(50), warehouse_code: STRING(20), check_type: STRING(20), check_result: STRING(20), abnormal_count: INT(), report_content: TEXT(), suggestion: STRING(255), create_user: STRING(20), create_time: DATETIME(false) }, indexes: [{ name: "idx_warehouse_check_report_warehouse_code_create_time", fields: ["warehouse_code", "create_time"] }] },
   { tableName: "t_report_print_template", modelName: "ReportPrintTemplate", fields: { id: ID(), template_name: STRING(50, false), report_type: STRING(30, false), template_content: JSON_TYPE(false), is_default: TINYINT(false, 0), create_user: STRING(20), create_time: DATETIME(false), update_time: DATETIME(false), delete_flag: TINYINT(false, 0) }, indexes: [{ name: "idx_report_print_template_report_type", fields: ["report_type"] }] },
   { tableName: "t_report_operation_log", modelName: "ReportOperationLog", fields: { id: ID(), operate_user: STRING(20), operate_time: DATETIME(false), operate_type: STRING(30, false), operate_content: STRING(500), ip_address: STRING(50), remark: STRING(255) }, indexes: [{ name: "idx_report_operation_log_operate_time", fields: ["operate_time"] }] },
@@ -122,6 +128,7 @@ const relations = [
   { source: "StockWarningConfig", relationType: "belongsTo", target: "MaterialArchive", foreignKey: "material_code", targetKey: "material_code", alias: "material" },
   { source: "StockWarningConfig", relationType: "belongsTo", target: "FirstWarehouseArchive", foreignKey: "warehouse_code", targetKey: "warehouse_code", alias: "warehouse" },
   { source: "StockWarningRecord", relationType: "belongsTo", target: "StockWarningConfig", foreignKey: "config_id", alias: "config" },
+  { source: "SystemNotification", relationType: "belongsTo", target: "SysUser", foreignKey: "recipient_user_id", alias: "recipient" },
   { source: "ReportQueryPreference", relationType: "belongsTo", target: "SysUser", foreignKey: "user_id", alias: "user" }
 ];
 
@@ -159,6 +166,7 @@ const sqlForeignKeys = [
   ["t_stock_warning_config", "material_code", "t_material_archive", "material_code", "fk_stock_warning_config_material_code"],
   ["t_stock_warning_config", "warehouse_code", "t_first_warehouse_archive", "warehouse_code", "fk_stock_warning_config_warehouse_code"],
   ["t_stock_warning_record", "config_id", "t_stock_warning_config", "id", "fk_stock_warning_record_config_id"],
+  ["t_system_notification", "recipient_user_id", "t_sys_user", "id", "fk_system_notification_recipient_user_id"],
   ["t_report_query_preference", "user_id", "t_sys_user", "id", "fk_report_query_preference_user_id"]
 ];
 

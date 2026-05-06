@@ -17,6 +17,7 @@ app.use(
   cors({
     origin: env.frontendOrigin,
     credentials: true,
+    exposedHeaders: ["Content-Disposition"],
   })
 );
 app.use(express.json());

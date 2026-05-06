@@ -5,6 +5,8 @@ const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
 const AUTH_SECRET = process.env.AUTH_SECRET || "biglogistics-dev-secret";
 const DEFAULT_PASSWORD = "123456a";
 const STRONG_PASSWORD_REG = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,20}$/;
+const MAX_AVATAR_LENGTH = 700000;
+const AVATAR_DATA_URL_REG = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/i;
 
 function hashPassword(password) {
   return crypto.createHash("sha256").update(String(password)).digest("hex");
@@ -42,6 +44,27 @@ function verifyToken(token) {
   }
 
   return data;
+}
+
+function normalizeAvatarUrl(value) {
+  const avatarUrl = String(value || "").trim();
+  if (!avatarUrl) return "";
+
+  const isDataUrl = AVATAR_DATA_URL_REG.test(avatarUrl);
+  const isRemoteUrl = /^https?:\/\/[^\s]+$/i.test(avatarUrl);
+  if (!isDataUrl && !isRemoteUrl) {
+    const error = new Error("头像格式仅支持 JPG、PNG、WebP 图片");
+    error.status = 400;
+    throw error;
+  }
+
+  if (avatarUrl.length > MAX_AVATAR_LENGTH) {
+    const error = new Error("头像图片过大，请压缩后重新上传");
+    error.status = 400;
+    throw error;
+  }
+
+  return avatarUrl;
 }
 
 async function buildAuthUser(user) {
@@ -95,6 +118,7 @@ async function buildAuthUser(user) {
     realName: user.real_name,
     phone: user.phone,
     email: user.email,
+    avatarUrl: user.avatar_url || "",
     orgId: user.org_id,
     orgName: org?.org_name || "",
     status: user.status,
@@ -206,6 +230,8 @@ export async function updateProfileService(req, payload = {}) {
   const realName = String(payload.realName || "").trim();
   const phone = String(payload.phone || "").trim();
   const email = String(payload.email || "").trim();
+  const shouldUpdateAvatar = Object.prototype.hasOwnProperty.call(payload, "avatarUrl");
+  const avatarUrl = shouldUpdateAvatar ? normalizeAvatarUrl(payload.avatarUrl) : "";
 
   if (!realName || !phone || !email) {
     const error = new Error("请完善姓名、手机号和邮箱");
@@ -238,6 +264,7 @@ export async function updateProfileService(req, payload = {}) {
   user.real_name = realName;
   user.phone = phone;
   user.email = email;
+  if (shouldUpdateAvatar) user.avatar_url = avatarUrl;
   user.update_time = new Date();
   await user.save();
 

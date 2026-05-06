@@ -39,6 +39,18 @@ export default function defineMaterialArchive(sequelize) {
     type: DataTypes.STRING(20),
     allowNull: true,
   },
+  package_unit: {
+    type: DataTypes.STRING(20),
+    allowNull: true,
+  },
+  package_description: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+  },
+  brand: {
+    type: DataTypes.STRING(50),
+    allowNull: true,
+  },
   category_id: {
     type: DataTypes.BIGINT,
     allowNull: true,
@@ -48,6 +60,10 @@ export default function defineMaterialArchive(sequelize) {
     allowNull: true,
   },
   manufacturer_code: {
+    type: DataTypes.STRING(20),
+    allowNull: true,
+  },
+  supplier_code: {
     type: DataTypes.STRING(20),
     allowNull: true,
   },

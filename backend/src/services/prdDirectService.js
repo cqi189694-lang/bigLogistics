@@ -91,9 +91,14 @@ const directSpecs = {
       ["code", "enterprise_code"],
       ["name", "enterprise_name"],
       ["enterpriseType", "enterprise_type"],
+      ["orgCode", "org_code"],
+      ["legalPerson", "legal_person"],
+      ["taxCode", "tax_code"],
       ["contactPerson", "contact_person"],
       ["contactPhone", "contact_phone"],
+      ["contactAddress", "contact_address"],
       ["address", "address"],
+      ["bankInfo", "bank_info"],
       ["supplyScope", "supply_scope"],
       ["remark", "remark"],
     ],
@@ -107,7 +112,7 @@ const directSpecs = {
     mappings: [
       ["code", "category_code"],
       ["name", "category_name"],
-      ["parentId", "parent_id", Number],
+      ["parentId", "parent_id", normalizeNullableNumber],
       ["categoryLevel", "category_level", Number],
       ["remark", "remark"],
     ],
@@ -123,9 +128,13 @@ const directSpecs = {
       ["name", "material_name"],
       ["specification", "specification"],
       ["unit", "unit"],
+      ["packageUnit", "package_unit"],
+      ["packageDescription", "package_description"],
+      ["brand", "brand"],
       ["categoryId", "category_id", Number],
       ["referencePrice", "reference_price", Number],
       ["manufacturerCode", "manufacturer_code"],
+      ["supplierCode", "supplier_code"],
       ["remark", "remark"],
     ],
   },
@@ -154,7 +163,11 @@ const directSpecs = {
       ["warehouseLevel", "warehouse_level"],
       ["monthlySettleMode", "monthly_settle_mode"],
       ["inboundMode", "inbound_mode"],
-      ["managerUserId", "manager_user_id", Number],
+      ["managerUserId", "manager_user_id", normalizeNullableNumber],
+      ["receiveConfirmFlag", "receive_confirm_flag", normalizeFlag],
+      ["monthlyAuthFlag", "monthly_auth_flag", normalizeFlag],
+      ["unfinishedRestrictFlag", "unfinished_restrict_flag", normalizeFlag],
+      ["userPermissionFlag", "user_permission_flag", normalizeFlag],
       ["bizStatus", "warehouse_status"],
       ["remark", "remark"],
     ],
@@ -408,10 +421,24 @@ const templateSpecs = {
   "report-center": ReportPrintTemplate,
 };
 
-const warehouseLevelValues = new Set(["一级库", "二级库"]);
-const monthlySettleModeValues = new Set(["按月结转", "人工控制"]);
-const inboundModeValues = new Set(["直达入库", "验收入库"]);
+const warehouseLevelValues = new Set(["一级", "二级", "三级"]);
+const monthlySettleModeValues = new Set(["按月月结", "按季度月结", "按年度月结"]);
+const inboundModeValues = new Set(["手工入库", "自动入库", "批量入库"]);
+const dictionaryTypeValues = new Set([
+  "计量单位",
+  "业务单据类型",
+  "地区字典",
+  "付款方式",
+  "请领类型",
+  "入库方式",
+  "企业类型",
+  "中标方式",
+]);
 const dictionarySourceValues = new Set(["system", "custom"]);
+const accountingPeriodTypeValues = new Set(["月度", "季度"]);
+const inventoryAuditStatusValues = new Set(["待审核", "已审核"]);
+const documentBillTypeValues = new Set(["采购单", "请领单", "入库单", "出库单", "盘点单", "退货单", "报损单", "报溢单"]);
+const documentNumberPartPattern = /^[\x21-\x7E]*$/;
 
 function buildLikeWhere(keyword, columns) {
   if (!keyword) return {};
@@ -427,10 +454,24 @@ function normalizeNullableText(value) {
   return String(value).trim();
 }
 
+function ensureMaxLength(value, max, label) {
+  if (normalizeNullableText(value).length > max) {
+    throw new HttpError(400, `${label}不能超过 ${max} 个字符`);
+  }
+}
+
 function normalizeNullableNumber(value) {
   if (value === undefined || value === null || value === "") return null;
   const normalized = Number(value);
   return Number.isNaN(normalized) ? null : normalized;
+}
+
+function normalizeFlag(value) {
+  if (value === true) return 1;
+  if (value === false || value === undefined || value === null || value === "") return 0;
+  const normalized = String(value).trim().toLowerCase();
+  if (["1", "true", "yes", "y", "on", "是"].includes(normalized)) return 1;
+  return 0;
 }
 
 function normalizeNullableDate(value) {
@@ -447,6 +488,23 @@ function ensureAllowedValue(value, allowedValues, label) {
   if (!allowedValues.has(normalized)) {
     throw new HttpError(400, `${label}不在允许范围内`);
   }
+}
+
+function ensureDocumentNumberPart(value, label) {
+  const normalized = normalizeNullableText(value);
+  ensureMaxLength(normalized, 10, label);
+  if (normalized && !documentNumberPartPattern.test(normalized)) {
+    throw new HttpError(400, `${label}仅支持字母、数字和英文符号`);
+  }
+  return normalized;
+}
+
+function inferAccountingPeriodType(row = {}) {
+  const rawType = normalizeNullableText(row.period_type ?? row.bizStatus);
+  if (accountingPeriodTypeValues.has(rawType)) return rawType;
+  const code = normalizeNullableText(row.period_code ?? row.code);
+  if (/^\d{4}Q[1-4]$/i.test(code)) return "季度";
+  return "月度";
 }
 
 function buildExactWhere(spec, query = {}) {
@@ -511,6 +569,27 @@ async function findMaterialByCode(code, { activeOnly = true } = {}) {
     throw new HttpError(400, "物资已禁用");
   }
   return row;
+}
+
+async function filterSupplyCatalogActiveLinks(data) {
+  if (!data.length) return data;
+  const [suppliers, materials] = await Promise.all([
+    EnterpriseArchive.findAll({
+      where: { delete_flag: 0, status: 1, enterprise_type: "supplier" },
+      attributes: ["enterprise_code"],
+    }),
+    MaterialArchive.findAll({
+      where: { delete_flag: 0, status: 1 },
+      attributes: ["material_code"],
+    }),
+  ]);
+  const supplierCodes = new Set(suppliers.map((row) => String(row.enterprise_code)));
+  const materialCodes = new Set(materials.map((row) => String(row.material_code)));
+  return data.filter((row) => {
+    const supplierCode = row.raw?.supplier_code || row.supplierCode || row.name;
+    const materialCode = row.raw?.material_code || row.materialCode || row.code;
+    return supplierCodes.has(String(supplierCode || "")) && materialCodes.has(String(materialCode || ""));
+  });
 }
 
 async function findWarehouseByCode(code, { activeOnly = true } = {}) {
@@ -626,7 +705,7 @@ async function evaluateSupplyModeCandidate(candidate, options = {}) {
     throw new HttpError(400, "物资供货目录不允许形成多对多关系");
   }
 
-  return supplierCount > 1 ? "1对多" : materialCount > 1 ? "多对1" : "1对1";
+  return materialCount > 1 ? "多对1" : supplierCount > 1 ? "1对多" : "1对1";
 }
 
 async function refreshSupplyModes() {
@@ -648,7 +727,7 @@ async function refreshSupplyModes() {
       if (Number(row.status) !== 1) return;
       const supplierCount = supplierCounter.get(row.supplier_code) || 0;
       const materialCount = materialCounter.get(row.material_code) || 0;
-      const supplyMode = supplierCount > 1 ? "1对多" : materialCount > 1 ? "多对1" : "1对1";
+      const supplyMode = materialCount > 1 ? "多对1" : supplierCount > 1 ? "1对多" : "1对1";
       if (row.supply_mode !== supplyMode) {
         await row.update({ supply_mode: supplyMode, update_time: now() });
       }
@@ -679,10 +758,15 @@ async function normalizeDirectPayload(moduleKey, payload, currentRow = null) {
       if (manufacturerCode) {
         await findEnterpriseByCode(manufacturerCode, "manufacturer");
       }
+      const supplierCode = normalizeNullableText(payload.supplierCode ?? currentRow?.supplier_code);
+      if (supplierCode) {
+        await findEnterpriseByCode(supplierCode, "supplier");
+      }
       return {
         ...payload,
         categoryId,
         manufacturerCode,
+        supplierCode,
       };
     }
     case "material-supplier-catalog": {
@@ -706,9 +790,19 @@ async function normalizeDirectPayload(moduleKey, payload, currentRow = null) {
       };
     }
     case "warehouse-archives": {
+      const code = normalizeNullableText(payload.code ?? currentRow?.warehouse_code);
+      const name = normalizeNullableText(payload.name ?? currentRow?.warehouse_name);
       const warehouseLevel = normalizeNullableText(payload.warehouseLevel ?? currentRow?.warehouse_level);
       const monthlySettleMode = normalizeNullableText(payload.monthlySettleMode ?? currentRow?.monthly_settle_mode);
       const inboundMode = normalizeNullableText(payload.inboundMode ?? currentRow?.inbound_mode);
+      if (!code || !name) {
+        throw new HttpError(400, "库房编码、库房名称不能为空");
+      }
+      ensureMaxLength(code, 15, "库房编码");
+      ensureMaxLength(name, 50, "库房名称");
+      if (!warehouseLevel || !monthlySettleMode || !inboundMode) {
+        throw new HttpError(400, "库房级别、月结方式、入库方式不能为空");
+      }
       ensureAllowedValue(warehouseLevel, warehouseLevelValues, "库房级别");
       ensureAllowedValue(monthlySettleMode, monthlySettleModeValues, "月结方式");
       ensureAllowedValue(inboundMode, inboundModeValues, "入库方式");
@@ -716,18 +810,35 @@ async function normalizeDirectPayload(moduleKey, payload, currentRow = null) {
       if (managerUserId) {
         await findActiveUserById(managerUserId);
       }
+      const receiveConfirmFlag = normalizeFlag(payload.receiveConfirmFlag ?? currentRow?.receive_confirm_flag);
+      const monthlyAuthFlag = normalizeFlag(payload.monthlyAuthFlag ?? currentRow?.monthly_auth_flag);
+      const unfinishedRestrictFlag = normalizeFlag(payload.unfinishedRestrictFlag ?? currentRow?.unfinished_restrict_flag);
+      const userPermissionFlag = normalizeFlag(payload.userPermissionFlag ?? currentRow?.user_permission_flag);
       return {
         ...payload,
+        code,
+        name,
         warehouseLevel,
         monthlySettleMode,
         inboundMode,
         managerUserId,
+        receiveConfirmFlag,
+        monthlyAuthFlag,
+        unfinishedRestrictFlag,
+        userPermissionFlag,
       };
     }
     case "base-dictionaries": {
+      const dictType = normalizeNullableText(
+        payload.dictType ?? currentRow?.dict_type
+      );
       const dictSource = normalizeNullableText(
         payload.dictSource ?? currentRow?.dict_source ?? "custom"
       );
+      if (!dictType) {
+        throw new HttpError(400, "字典类型不能为空");
+      }
+      ensureAllowedValue(dictType, dictionaryTypeValues, "字典类型");
       ensureAllowedValue(dictSource, dictionarySourceValues, "字典来源");
       if (!currentRow && dictSource === "system") {
         throw new HttpError(400, "系统预置字典仅允许系统初始化生成");
@@ -737,16 +848,28 @@ async function normalizeDirectPayload(moduleKey, payload, currentRow = null) {
       }
       return {
         ...payload,
+        dictType,
         dictSource,
       };
     }
     case "inventory-opening": {
       const materialCode = normalizeNullableText(payload.materialCode ?? currentRow?.material_code);
       const warehouseCode = normalizeNullableText(payload.warehouseCode ?? currentRow?.warehouse_code);
-      const openingQty = normalizeNullableNumber(payload.openingQty ?? currentRow?.opening_qty);
+      const openingQtySource = payload.openingQty ?? currentRow?.opening_qty;
+      const openingQtyText = normalizeNullableText(openingQtySource);
+      const openingQty = normalizeNullableNumber(openingQtySource);
       if (!materialCode || !warehouseCode || openingQty == null) {
         throw new HttpError(400, "物资、库房和期初数量不能为空");
       }
+      if (openingQtyText.includes(".") && openingQtyText.split(".")[1].length > 2) {
+        throw new HttpError(400, "期初数量最多保留 2 位小数");
+      }
+      const normalizedOpeningQty = Number(openingQty.toFixed(2));
+      if (!(normalizedOpeningQty > 0)) {
+        throw new HttpError(400, "期初数量必须大于 0，且最多保留 2 位小数");
+      }
+      const auditStatus = normalizeNullableText(payload.bizStatus ?? currentRow?.audit_status ?? "待审核") || "待审核";
+      ensureAllowedValue(auditStatus, inventoryAuditStatusValues, "审核状态");
       const [material] = await Promise.all([
         findMaterialByCode(materialCode),
         findWarehouseByCode(warehouseCode),
@@ -755,36 +878,54 @@ async function normalizeDirectPayload(moduleKey, payload, currentRow = null) {
         ...payload,
         materialCode,
         warehouseCode,
-        openingQty,
-        unit: normalizeNullableText(payload.unit ?? currentRow?.unit ?? material?.unit ?? ""),
+        openingQty: normalizedOpeningQty,
+        unit: normalizeNullableText(material?.unit ?? ""),
+        bizStatus: auditStatus,
       };
     }
     case "accounting-periods": {
       const startDate = normalizeNullableDate(payload.startDate ?? currentRow?.start_date);
       const endDate = normalizeNullableDate(payload.endDate ?? currentRow?.end_date);
+      const periodType = normalizeNullableText(payload.bizStatus ?? currentRow?.period_type)
+        || inferAccountingPeriodType({
+          period_code: payload.code ?? currentRow?.period_code,
+          start_date: startDate,
+          end_date: endDate,
+        });
       if (!startDate || !endDate) {
         throw new HttpError(400, "开始日期和结束日期不能为空");
       }
       if (endDate < startDate) {
         throw new HttpError(400, "结束日期不能早于开始日期");
       }
+      ensureAllowedValue(periodType, accountingPeriodTypeValues, "期间类型");
       return {
         ...payload,
         startDate,
         endDate,
-        bizStatus: normalizeNullableText(payload.bizStatus ?? currentRow?.period_type ?? "会计期间"),
+        bizStatus: periodType,
+        status: payload.status ?? currentRow?.status ?? 0,
       };
     }
     case "document-number-rules": {
-      const serialLength = normalizeNullableNumber(payload.serialLength ?? currentRow?.serial_length);
-      const startSerialNo = normalizeNullableNumber(payload.startSerialNo ?? currentRow?.start_serial_no);
+      const billType = normalizeNullableText(payload.code ?? currentRow?.bill_type);
+      const ruleName = normalizeNullableText(payload.name ?? currentRow?.rule_name);
+      if (!billType || !ruleName) {
+        throw new HttpError(400, "单据类型和规则名称不能为空");
+      }
+      ensureAllowedValue(billType, documentBillTypeValues, "单据类型");
+      ensureMaxLength(ruleName, 50, "规则名称");
+      const prefix = ensureDocumentNumberPart(payload.prefix ?? currentRow?.prefix, "前缀");
+      const suffix = ensureDocumentNumberPart(payload.suffix ?? currentRow?.suffix, "后缀");
+      const serialLength = normalizeNullableNumber(payload.serialLength ?? currentRow?.serial_length ?? 6);
+      const startSerialNo = normalizeNullableNumber(payload.startSerialNo ?? currentRow?.start_serial_no ?? 1);
       const currentSerialNo = normalizeNullableNumber(
         payload.currentSerialNo ?? currentRow?.current_serial_no ?? startSerialNo
       );
-      if (!serialLength || serialLength < 1 || serialLength > 12) {
-        throw new HttpError(400, "流水位数必须在 1-12 之间");
+      if (!Number.isInteger(serialLength) || serialLength < 1 || serialLength > 10) {
+        throw new HttpError(400, "流水位数必须在 1-10 之间");
       }
-      if (!startSerialNo || startSerialNo < 1 || !currentSerialNo || currentSerialNo < 1) {
+      if (!Number.isInteger(startSerialNo) || startSerialNo < 1 || !Number.isInteger(currentSerialNo) || currentSerialNo < 1) {
         throw new HttpError(400, "起始流水号和当前流水号必须大于 0");
       }
       if (currentSerialNo < startSerialNo) {
@@ -792,6 +933,10 @@ async function normalizeDirectPayload(moduleKey, payload, currentRow = null) {
       }
       return {
         ...payload,
+        code: billType,
+        name: ruleName,
+        prefix,
+        suffix,
         serialLength,
         startSerialNo,
         currentSerialNo,
@@ -812,18 +957,52 @@ function normalizeWriteError(moduleKey, error) {
     };
     throw new HttpError(400, messageMap[moduleKey] || "编码或关键字段已存在");
   }
+  if (error?.name === "SequelizeDatabaseError" && error?.parent?.code === "ER_DATA_TOO_LONG") {
+    const column = String(error.parent.sqlMessage || "").match(/column '([^']+)'/)?.[1] || "";
+    const columnLabelMap = {
+      category_code: "分类编码",
+      category_name: "分类名称",
+      remark: "备注",
+      warehouse_code: "库房编码",
+      warehouse_name: "库房名称",
+      enterprise_code: "编码",
+      enterprise_name: "名称",
+      org_code: "组织机构代码",
+      legal_person: "法人",
+      tax_code: "税号",
+      contact_address: "联系地址",
+      bank_info: "开户银行及账号",
+      material_code: "物资编码",
+      material_name: "物资名称",
+      package_unit: "包装单位",
+      package_description: "包装说明",
+      brand: "品牌",
+      supplier_code: "供应商",
+      manufacturer_code: "生产厂商",
+    };
+    throw new HttpError(400, `${columnLabelMap[column] || "字段"}长度超出限制，请缩短后重试`);
+  }
   throw error;
 }
 
 function toGenericRecord(moduleKey, item) {
   const spec = directSpecs[moduleKey];
   if (!spec) return null;
+  const mappedValues = {};
+  for (const [from, to] of spec.mappings) {
+    mappedValues[from] = item[to];
+  }
+  if (moduleKey === "accounting-periods") {
+    mappedValues.bizStatus = inferAccountingPeriodType(item);
+  }
+  const defaultBizStatus = moduleKey === "inventory-opening" ? "待审核" : "draft";
   return {
     id: item.id,
+    ...mappedValues,
     code: item[spec.codeField] || "",
     name: item[spec.nameField] || item[spec.codeField] || "",
     status: spec.statusField ? item[spec.statusField] : 1,
-    bizStatus: spec.bizStatusField ? item[spec.bizStatusField] || "draft" : "draft",
+    bizStatus: spec.bizStatusField ? item[spec.bizStatusField] || defaultBizStatus : "draft",
     deleteFlag: item.delete_flag ?? 0,
     createTime: toIso(item.create_time),
     updateTime: toIso(item.update_time),
@@ -833,18 +1012,30 @@ function toGenericRecord(moduleKey, item) {
 
 async function listDirectRecords(moduleKey, query = {}) {
   const spec = directSpecs[moduleKey];
+  if (moduleKey === "material-supplier-catalog") {
+    await refreshSupplyModes();
+  }
   const keyword = String(query.keyword || "").trim();
   const status = query.status;
+  const exactQuery = moduleKey === "accounting-periods"
+    ? { ...query, bizStatus: "" }
+    : query;
   const where = {
     delete_flag: 0,
     ...buildLikeWhere(keyword, [spec.codeField, spec.nameField].filter(Boolean)),
-    ...buildExactWhere(spec, query),
+    ...buildExactWhere(spec, exactQuery),
   };
   if (spec.statusField && status !== undefined && status !== "") {
     where[spec.statusField] = Number.isNaN(Number(status)) ? status : Number(status);
   }
   const rows = await spec.model.findAll({ where, order: [["id", "DESC"]] });
-  const data = rows.map((item) => toGenericRecord(moduleKey, item));
+  let data = rows.map((item) => toGenericRecord(moduleKey, item));
+  if (moduleKey === "material-supplier-catalog") {
+    data = await filterSupplyCatalogActiveLinks(data);
+  }
+  if (moduleKey === "accounting-periods" && query.bizStatus) {
+    data = data.filter((item) => item.bizStatus === query.bizStatus);
+  }
   return {
     total: data.length,
     page: Math.max(Number(query.page || 1), 1),
@@ -888,6 +1079,9 @@ async function updateDirectRecord(moduleKey, id, payload) {
   const spec = directSpecs[moduleKey];
   const row = await spec.model.findOne({ where: { id: Number(id), delete_flag: 0 } });
   if (!row) throw new HttpError(404, "Record not found");
+  if (moduleKey === "accounting-periods" && Number(row.status) === 1) {
+    throw new HttpError(400, "已启用的会计期间仅可查看，不允许修改");
+  }
   try {
     const normalizedPayload = await normalizeDirectPayload(moduleKey, payload, row);
     const data = pickDefined(normalizedPayload, spec.mappings);
@@ -917,6 +1111,9 @@ async function removeDirectRecord(moduleKey, id) {
   if (moduleKey === "base-dictionaries" && row.dict_source === "system") {
     throw new HttpError(400, "系统预置字典不允许删除");
   }
+  if (moduleKey === "accounting-periods" && Number(row.status) === 1) {
+    throw new HttpError(400, "已启用的会计期间不允许删除");
+  }
   const data = { delete_flag: 1, update_time: now() };
   if (spec.statusField) data[spec.statusField] = 0;
   if (spec.bizStatusField) data[spec.bizStatusField] = "deleted";
@@ -931,6 +1128,9 @@ async function setDirectEnabled(moduleKey, id, enabled) {
   }
   const row = await spec.model.findOne({ where: { id: Number(id), delete_flag: 0 } });
   if (!row) throw new HttpError(404, "Record not found");
+  if (moduleKey === "accounting-periods" && Number(row.status) === 1 && !enabled) {
+    throw new HttpError(400, "已启用的会计期间仅可查看，不允许禁用");
+  }
   if (moduleKey === "material-supplier-catalog" && enabled) {
     const supplierCode = normalizeNullableText(row.supplier_code);
     const materialCode = normalizeNullableText(row.material_code);
@@ -1146,7 +1346,7 @@ export async function saveDirectReportLog(action, reportType, detail) {
     operate_type: action,
     operate_content: JSON.stringify({ reportType, ...detail }),
     ip_address: detail?.ipAddress || "127.0.0.1",
-    remark: detail?.remark || "",
+    remark: detail?.operateResult || detail?.remark || "success",
   });
 }
 
@@ -1175,6 +1375,8 @@ export async function listDirectReportLogs(query = {}) {
     detail: row.operate_content,
     operateTime: toIso(row.operate_time),
     operateUser: row.operate_user,
+    ipAddress: row.ip_address || "",
+    operateResult: row.remark || "success",
   })).filter((row) => !query.reportType || row.reportType === query.reportType);
 }
 

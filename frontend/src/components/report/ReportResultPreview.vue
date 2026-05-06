@@ -48,7 +48,7 @@
               </div>
 
               <div v-if="normalizedResult.preview.fields?.length" class="print-preview__info">
-                <div v-for="item in normalizedResult.preview.fields" :key="item.label">
+                <div v-for="item in normalizedResult.preview.fields" :key="item.label" :style="fieldStyle(item)">
                   <span>{{ item.label }}</span>
                   <strong>{{ formatLabeledValue(item.label, item.value) }}</strong>
                 </div>
@@ -162,6 +162,18 @@ function marginLabel(value) {
 
 function tableGridStyle(count) {
   return { gridTemplateColumns: `repeat(${Math.max(count || 1, 1)}, minmax(0, 1fr))` };
+}
+
+function fieldStyle(item) {
+  return {
+    color: item.color || undefined,
+    fontSize: item.fontSize ? `${item.fontSize}px` : undefined,
+    fontWeight: item.bold ? 700 : undefined,
+    fontStyle: item.italic ? "italic" : undefined,
+    minWidth: item.width ? `${item.width}px` : undefined,
+    minHeight: item.height ? `${item.height}px` : undefined,
+    textAlign: item.align || undefined,
+  };
 }
 
 function formatLabeledValue(label, value) {

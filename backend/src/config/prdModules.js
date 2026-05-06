@@ -11,7 +11,7 @@
   { key: "warehouse-archives", name: "库房档案字典", category: "总字典管理", features: ["create", "update", "delete", "query", "print", "export"] },
   { key: "base-dictionaries", name: "基础字典管理", category: "总字典管理", features: ["create", "update", "delete", "query", "enable", "disable"] },
   { key: "inventory-opening", name: "库存期初维护", category: "总字典管理", features: ["create", "import", "update", "delete", "query", "print", "export"] },
-  { key: "accounting-periods", name: "会计期间维护", category: "总字典管理", features: ["create", "batchGenerate", "update", "query", "enable", "disable"] },
+  { key: "accounting-periods", name: "会计期间维护", category: "总字典管理", features: ["create", "batchGenerate", "update", "delete", "query", "enable"] },
   { key: "document-number-rules", name: "业务单据号规则", category: "总字典管理", features: ["create", "update", "delete", "preview", "query", "enable", "disable"] },
 
   { key: "purchase-orders", name: "采购订单全流程", category: "采购管理", features: ["create", "update", "delete", "query", "print", "export", "auditFlow", "statusTrack", "templateDesign"] },

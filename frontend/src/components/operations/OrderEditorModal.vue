@@ -6,42 +6,63 @@
     destroy-on-close
     @update:open="handleOpenChange"
   >
+    <a-alert v-if="errorMessage" type="error" show-icon :message="errorMessage" class="order-editor-error" />
     <a-form layout="vertical" :model="state.form">
       <a-row :gutter="16">
         <a-col :xs="24" :md="12" :xl="8">
-          <a-form-item label="来源方式">
+          <a-form-item label="来源方式" :required="isRequiredField('mode')">
             <a-select v-model:value="state.form.mode" :options="currentModeOptions" />
           </a-form-item>
         </a-col>
         <a-col :xs="24" :md="12" :xl="8">
-          <a-form-item :label="primaryFieldLabel">
-            <a-input v-model:value="state.form[primaryFieldKey]" />
+          <a-form-item :label="primaryFieldLabel" :required="isRequiredField(primaryFieldKey)">
+            <a-select
+              v-if="fieldOptionConfig(primaryFieldKey)"
+              v-model:value="state.form[primaryFieldKey]"
+              :options="fieldOptionConfig(primaryFieldKey).options || []"
+              :allow-clear="fieldOptionConfig(primaryFieldKey).allowClear !== false"
+              :show-search="fieldOptionConfig(primaryFieldKey).showSearch !== false"
+              option-filter-prop="label"
+              @change="$emit('field-change', primaryFieldKey)"
+            />
+            <a-input v-else v-model:value="state.form[primaryFieldKey]" />
           </a-form-item>
         </a-col>
         <a-col :xs="24" :md="12" :xl="8">
-          <a-form-item :label="secondaryFieldLabel">
-            <a-input v-model:value="state.form[secondaryFieldKey]" />
+          <a-form-item :label="secondaryFieldLabel" :required="isRequiredField(secondaryFieldKey)">
+            <a-select
+              v-if="fieldOptionConfig(secondaryFieldKey)"
+              v-model:value="state.form[secondaryFieldKey]"
+              :options="fieldOptionConfig(secondaryFieldKey).options || []"
+              :allow-clear="fieldOptionConfig(secondaryFieldKey).allowClear !== false"
+              :show-search="fieldOptionConfig(secondaryFieldKey).showSearch !== false"
+              option-filter-prop="label"
+              @change="$emit('field-change', secondaryFieldKey)"
+            />
+            <a-input v-else v-model:value="state.form[secondaryFieldKey]" />
           </a-form-item>
         </a-col>
         <a-col v-for="field in extraFields" :key="field.key" :xs="24" :md="12" :xl="8">
-          <a-form-item :label="field.label">
+          <a-form-item :label="field.label" :required="isRequiredField(field.key)">
             <a-select
-              v-if="field.type === 'select'"
+              v-if="field.type === 'select' || fieldOptionConfig(field.key)"
               v-model:value="state.form[field.key]"
-              :options="field.options || []"
+              :options="field.options || fieldOptionConfig(field.key)?.options || []"
               :allow-clear="field.allowClear !== false"
               :show-search="field.showSearch"
+              option-filter-prop="label"
+              @change="$emit('field-change', field.key)"
             />
-            <a-input v-else v-model:value="state.form[field.key]" />
+            <a-input v-else v-model:value="state.form[field.key]" @change="$emit('field-change', field.key)" />
           </a-form-item>
         </a-col>
         <a-col v-if="usesWarehouse" :xs="24" :md="12" :xl="8">
-          <a-form-item label="库房">
+          <a-form-item label="库房" :required="isRequiredField('warehouseCode')">
             <a-select v-model:value="state.form.warehouseCode" :options="warehouseOptions" allow-clear />
           </a-form-item>
         </a-col>
         <a-col v-if="usesSupplier" :xs="24" :md="12" :xl="8">
-          <a-form-item label="供应商">
+          <a-form-item label="供应商" :required="isRequiredField('supplierCode')">
             <a-select
               v-model:value="state.form.supplierCode"
               :options="supplierOptions"
@@ -52,23 +73,41 @@
           </a-form-item>
         </a-col>
         <a-col v-if="contactFieldKey" :xs="24" :md="12" :xl="8">
-          <a-form-item :label="contactFieldLabel">
-            <a-input v-model:value="state.form[contactFieldKey]" />
+          <a-form-item :label="contactFieldLabel" :required="isRequiredField(contactFieldKey)">
+            <a-select
+              v-if="fieldOptionConfig(contactFieldKey)"
+              v-model:value="state.form[contactFieldKey]"
+              :options="fieldOptionConfig(contactFieldKey).options || []"
+              :allow-clear="fieldOptionConfig(contactFieldKey).allowClear !== false"
+              :show-search="fieldOptionConfig(contactFieldKey).showSearch !== false"
+              option-filter-prop="label"
+              @change="$emit('field-change', contactFieldKey)"
+            />
+            <a-input v-else v-model:value="state.form[contactFieldKey]" />
           </a-form-item>
         </a-col>
         <a-col :xs="24" :md="12" :xl="8">
-          <a-form-item :label="dateFieldLabel">
+          <a-form-item :label="dateFieldLabel" :required="isRequiredField(dateFieldKey)">
             <a-date-picker v-model:value="state.form[dateFieldKey]" value-format="YYYY-MM-DD" style="width: 100%" />
           </a-form-item>
         </a-col>
         <a-col v-if="reasonFieldKey" :xs="24" :md="12" :xl="8">
-          <a-form-item :label="reasonFieldLabel">
+          <a-form-item :label="reasonFieldLabel" :required="isRequiredField(reasonFieldKey)">
             <a-input v-model:value="state.form[reasonFieldKey]" />
           </a-form-item>
         </a-col>
         <a-col v-for="field in relatedFields" :key="field.key" :xs="24" :md="12" :xl="8">
-          <a-form-item :label="field.label">
-            <a-input v-model:value="state.form[field.key]" />
+          <a-form-item :label="field.label" :required="isRequiredField(field.key)">
+            <a-select
+              v-if="field.type === 'select' || fieldOptionConfig(field.key)"
+              v-model:value="state.form[field.key]"
+              :options="field.options || fieldOptionConfig(field.key)?.options || []"
+              :allow-clear="field.allowClear !== false"
+              :show-search="field.showSearch !== false"
+              option-filter-prop="label"
+              @change="$emit('field-change', field.key)"
+            />
+            <a-input v-else v-model:value="state.form[field.key]" />
           </a-form-item>
         </a-col>
         <a-col :span="24">
@@ -87,6 +126,9 @@
           :scroll="{ x: 1040 }"
           size="small"
         >
+          <template #headerCell="{ column }">
+            <span :class="{ 'order-editor-required-label': isRequiredLineColumn(column.key) }">{{ column.title }}</span>
+          </template>
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'materialCode'">
               <a-select
@@ -102,10 +144,11 @@
             <template v-else-if="column.key === 'unit'">{{ lineMaterialText(record, "unit") || "-" }}</template>
             <template v-else-if="column.key === 'bookQuantity'">{{ record.bookQuantity ?? "-" }}</template>
             <template v-else-if="column.key === 'stockQuantity'">{{ record.stockQuantity ?? "-" }}</template>
+            <template v-else-if="column.key === 'requestedQuantity'">{{ record.requestedQuantity ?? "-" }}</template>
             <template v-else-if="column.key === 'quantity'">
               <a-input-number
                 v-model:value="record[lineQuantityKey]"
-                :min="0"
+                :min="record.requestedQuantity != null ? Number(record.requestedQuantity) : 0"
                 :precision="2"
                 style="width: 100%"
                 @change="$emit('recalculate-line', record.__index)"
@@ -147,8 +190,11 @@
 </template>
 
 <script setup>
-defineProps({
+const props = defineProps({
   state: { type: Object, required: true },
+  errorMessage: { type: String, default: "" },
+  requiredFieldKeys: { type: Array, default: () => [] },
+  requiredLineKeys: { type: Array, default: () => [] },
   currentLabel: { type: String, default: "" },
   currentModeOptions: { type: Array, default: () => [] },
   primaryFieldLabel: { type: String, default: "" },
@@ -168,6 +214,7 @@ defineProps({
   warehouseOptions: { type: Array, default: () => [] },
   supplierOptions: { type: Array, default: () => [] },
   materialOptions: { type: Array, default: () => [] },
+  fieldOptions: { type: Object, default: () => ({}) },
   lineColumns: { type: Array, default: () => [] },
   lineRows: { type: Array, default: () => [] },
   lineQuantityKey: { type: String, default: "quantity" },
@@ -185,6 +232,7 @@ const emit = defineEmits([
   "recalculate-line",
   "remove-line",
   "add-line",
+  "field-change",
 ]);
 
 function handleOpenChange(open) {
@@ -192,4 +240,30 @@ function handleOpenChange(open) {
     emit("close");
   }
 }
+
+function isRequiredField(key) {
+  return props.requiredFieldKeys.includes(key);
+}
+
+function isRequiredLineColumn(key) {
+  return props.requiredLineKeys.includes(key);
+}
+
+function fieldOptionConfig(key) {
+  return props.fieldOptions?.[key] || null;
+}
 </script>
+
+<style scoped>
+.order-editor-error {
+  margin-bottom: 16px;
+}
+
+.order-editor-required-label::before {
+  color: #ff4d4f;
+  content: "*";
+  display: inline-block;
+  font-family: SimSun, sans-serif;
+  margin-inline-end: 4px;
+}
+</style>

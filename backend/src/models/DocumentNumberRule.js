@@ -42,14 +42,17 @@ export default function defineDocumentNumberRule(sequelize) {
   serial_length: {
     type: DataTypes.INTEGER,
     allowNull: false,
+    defaultValue: 6,
   },
   start_serial_no: {
     type: DataTypes.BIGINT,
     allowNull: false,
+    defaultValue: 1,
   },
   current_serial_no: {
     type: DataTypes.BIGINT,
     allowNull: false,
+    defaultValue: 1,
   },
   status: {
     type: DataTypes.TINYINT,

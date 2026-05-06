@@ -100,11 +100,15 @@ export function queryReport(payload) {
 }
 
 export function exportReport(payload) {
-  return http.post("/prd/report-center/export", payload);
+  return http.post("/prd/report-center/export", payload, { responseType: "blob" });
 }
 
 export function printReport(payload) {
   return http.post("/prd/report-center/print", payload);
+}
+
+export function previewReport(payload) {
+  return http.post("/prd/report-center/preview", payload);
 }
 
 export function fetchReportLogs(params = {}) {

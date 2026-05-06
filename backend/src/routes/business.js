@@ -5,6 +5,7 @@ import {
   deleteOrderController,
   deleteWarningRecordController,
   downloadTemplateController,
+  downloadMonthlyReportController,
   deleteWarningConfigController,
   exportOrdersController,
   getPrintTemplatesController,
@@ -14,6 +15,7 @@ import {
   listOrdersController,
   listCheckReportsController,
   listMonthlyRecordsController,
+  listWorkflowApproversController,
   listWarningConfigsController,
   listWarningRecordsController,
   logsController,
@@ -33,10 +35,13 @@ import {
   businessModulePermissions,
   businessReadPermissionCodes,
 } from "../config/businessPermissions.js";
+import {
+  warehousePermissions,
+  warehouseReadPermissionCodes,
+} from "../config/warehousePermissions.js";
 import { requirePermission } from "../middleware/requirePermission.js";
 
 const router = Router();
-const warehousePermissionCode = "sys:data:warehouse:wh01";
 
 function resolveBusinessModulePermission(moduleKey) {
   const permission = businessModulePermissions[moduleKey];
@@ -70,29 +75,49 @@ const requireBusinessRead = createBusinessPermissionMiddleware([
 const requireBusinessManage = createBusinessPermissionMiddleware(["manage"]);
 const requireBusinessApprove = createBusinessPermissionMiddleware(["approve"]);
 const requireBusinessWorkflow = createBusinessPermissionMiddleware(["workflow"]);
-const overviewReadPermissions = [...businessReadPermissionCodes, warehousePermissionCode];
+const overviewReadPermissions = [...businessReadPermissionCodes, ...warehouseReadPermissionCodes];
+const monthlyReadPermissions = [
+  warehousePermissions.monthlyView,
+  warehousePermissions.monthlyManage,
+  warehousePermissions.monthlyReverse,
+];
+const monthlyManagePermissions = [
+  warehousePermissions.monthlyManage,
+];
+const auditReadPermissions = [
+  warehousePermissions.auditView,
+  warehousePermissions.auditRun,
+];
+const warningReadPermissions = [
+  warehousePermissions.warningView,
+  warehousePermissions.warningConfig,
+  warehousePermissions.warningScan,
+  warehousePermissions.warningHandle,
+];
 
 router.get("/overview", requirePermission(overviewReadPermissions), getOverviewController);
 router.get("/logs", requirePermission(overviewReadPermissions), logsController);
-router.get("/warning-configs", requirePermission(warehousePermissionCode), listWarningConfigsController);
-router.post("/warning-configs", requirePermission(warehousePermissionCode), saveWarningConfigController);
-router.delete("/warning-configs/:id", requirePermission(warehousePermissionCode), deleteWarningConfigController);
-router.post("/warning-scan", requirePermission(warehousePermissionCode), runWarningScanController);
-router.get("/warning-records", requirePermission(warehousePermissionCode), listWarningRecordsController);
+router.get("/warning-configs", requirePermission(warningReadPermissions), listWarningConfigsController);
+router.post("/warning-configs", requirePermission(warehousePermissions.warningConfig), saveWarningConfigController);
+router.delete("/warning-configs/:id", requirePermission(warehousePermissions.warningConfig), deleteWarningConfigController);
+router.post("/warning-scan", requirePermission(warehousePermissions.warningScan), runWarningScanController);
+router.get("/warning-records", requirePermission(warningReadPermissions), listWarningRecordsController);
 router.patch(
   "/warning-records/:id/handle",
-  requirePermission(warehousePermissionCode),
+  requirePermission(warehousePermissions.warningHandle),
   handleWarningRecordController
 );
 router.delete(
   "/warning-records/:id",
-  requirePermission(warehousePermissionCode),
+  requirePermission(warehousePermissions.warningHandle),
   deleteWarningRecordController
 );
-router.post("/one-click-check", requirePermission(warehousePermissionCode), runOneClickCheckController);
-router.get("/check-reports", requirePermission(warehousePermissionCode), listCheckReportsController);
-router.post("/monthly-action", requirePermission(warehousePermissionCode), runMonthlyActionController);
-router.get("/monthly-records", requirePermission(warehousePermissionCode), listMonthlyRecordsController);
+router.post("/one-click-check", requirePermission(warehousePermissions.auditRun), runOneClickCheckController);
+router.get("/check-reports", requirePermission(auditReadPermissions), listCheckReportsController);
+router.post("/monthly-action", requirePermission(monthlyManagePermissions), runMonthlyActionController);
+router.get("/monthly-records/:id/report", requirePermission(monthlyReadPermissions), downloadMonthlyReportController);
+router.get("/monthly-records", requirePermission(monthlyReadPermissions), listMonthlyRecordsController);
+router.get("/workflow-approvers", requirePermission(businessReadPermissionCodes), listWorkflowApproversController);
 router.get("/:moduleKey/workflow", requireBusinessWorkflow, getModuleWorkflowController);
 router.put("/:moduleKey/workflow", requireBusinessWorkflow, saveModuleWorkflowController);
 router.get("/:moduleKey/export/file", requireBusinessRead, exportOrdersController);

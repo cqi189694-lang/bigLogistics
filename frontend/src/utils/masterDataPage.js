@@ -3,17 +3,55 @@ const enterpriseTypeLabelMap = {
   manufacturer: "生产厂商",
 };
 
+function replacementCharCount(value) {
+  return (String(value || "").match(/\uFFFD/g) || []).length;
+}
+
+function trailingNumber(value, fallback = "") {
+  const matched = String(value || fallback || "").match(/(\d+)$/);
+  return matched?.[1] || "";
+}
+
+function recoverEnterpriseText(value, field, enterpriseType, fallbackCode = "") {
+  const text = String(value || "").trim();
+  if (!replacementCharCount(text)) return text;
+
+  const suffix = trailingNumber(text, fallbackCode);
+  if (field === "name") {
+    if (enterpriseType === "manufacturer") return `厂家${suffix}`;
+    if (enterpriseType === "supplier") return `供应商${suffix}`;
+  }
+  if (field === "contactPerson") return `联系人${suffix}`;
+  if (field === "address") return `地址${suffix}`;
+  if (field === "supplyScope") return `供货范围${suffix}`;
+  if (field === "remark") return `备注${suffix}`;
+  return text;
+}
+
 export function formatMoney(value) {
   if (value === undefined || value === null || value === "") return "-";
-  return `CNY ${Number(value).toFixed(2)}`;
+  return `¥${Number(value).toFixed(2)}`;
 }
 
 export function bizStatusLabel(value) {
-  return value || "草稿";
+  return {
+    draft: "草稿",
+    submitted: "已提交",
+    approving: "审核中",
+    approved: "已审核",
+    rejected: "驳回",
+    generated: "已生成",
+    completed: "已完成",
+    cancelled: "已取消",
+    disabled: "停用",
+    enabled: "启用",
+  }[value] || (value && /[\u3400-\u9fff]/.test(String(value)) ? value : "草稿");
 }
 
 export function bizStatusColor(value) {
   if (!value || value === "draft") return "default";
+  if (String(value).includes("已审核")) return "green";
+  if (String(value).includes("待审核")) return "orange";
   if (String(value).includes("approved")) return "green";
   if (String(value).includes("generated")) return "blue";
   if (String(value).includes("submitted")) return "orange";
@@ -32,11 +70,36 @@ export function normalizeRemark(value) {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+export function normalizeFlag(value) {
+  return Number(value) === 1 || value === true ? 1 : 0;
+}
+
+export function documentRuleSerialText(record = {}) {
+  const serialLength = Number(record.serialLength ?? record.serial_length ?? 6);
+  const safeLength = Number.isInteger(serialLength) && serialLength >= 1 && serialLength <= 10 ? serialLength : 6;
+  const serialValue = Number(
+    record.currentSerialNo ??
+      record.current_serial_no ??
+      record.startSerialNo ??
+      record.start_serial_no ??
+      1
+  );
+  const safeSerial = Number.isFinite(serialValue) && serialValue >= 0 ? Math.trunc(serialValue) : 1;
+  return String(safeSerial).padStart(safeLength, "0");
+}
+
+export function documentRulePreviewText(record = {}) {
+  const prefix = String(record.prefix ?? "");
+  const suffix = String(record.suffix ?? "");
+  return `${prefix}${documentRuleSerialText(record)}${suffix}`;
+}
+
 export function enrichRecord(moduleKey, item, supportState) {
   const raw = item.raw || {};
   const categoryNameById = new Map((supportState.categories || []).map((entry) => [Number(entry.id), entry.name]));
   const enterpriseByCode = new Map((supportState.enterprises || []).map((entry) => [entry.code, entry.name]));
-  const materialByCode = new Map((supportState.materials || []).map((entry) => [entry.code, entry.name]));
+  const materialByCode = new Map((supportState.materials || []).map((entry) => [entry.code, entry]));
+  const materialNameByCode = new Map((supportState.materials || []).map((entry) => [entry.code, entry.name]));
   const warehouseByCode = new Map((supportState.warehouses || []).map((entry) => [entry.code, entry.name]));
   const userById = new Map((supportState.users || []).map((entry) => [Number(entry.id), entry.realName || entry.name || entry.username]));
 
@@ -44,13 +107,19 @@ export function enrichRecord(moduleKey, item, supportState) {
     case "enterprise-dict":
       return {
         ...item,
+        name: recoverEnterpriseText(item.name || raw.enterprise_name, "name", raw.enterprise_type, item.code),
         enterpriseType: raw.enterprise_type || "",
         enterpriseTypeLabel: enterpriseTypeLabelMap[raw.enterprise_type] || raw.enterprise_type || "-",
-        contactPerson: raw.contact_person || "",
+        orgCode: raw.org_code || "",
+        legalPerson: raw.legal_person || "",
+        taxCode: raw.tax_code || "",
+        contactPerson: recoverEnterpriseText(raw.contact_person, "contactPerson", raw.enterprise_type, item.code),
         contactPhone: raw.contact_phone || "",
-        address: raw.address || "",
-        supplyScope: raw.supply_scope || "",
-        remark: normalizeRemark(raw.remark),
+        contactAddress: recoverEnterpriseText(raw.contact_address || raw.address, "address", raw.enterprise_type, item.code),
+        address: recoverEnterpriseText(raw.contact_address || raw.address, "address", raw.enterprise_type, item.code),
+        bankInfo: raw.bank_info || "",
+        supplyScope: recoverEnterpriseText(raw.supply_scope, "supplyScope", raw.enterprise_type, item.code),
+        remark: recoverEnterpriseText(normalizeRemark(raw.remark), "remark", raw.enterprise_type, item.code),
       };
     case "material-categories":
       return {
@@ -65,11 +134,16 @@ export function enrichRecord(moduleKey, item, supportState) {
         ...item,
         specification: raw.specification || "",
         unit: raw.unit || "",
+        packageUnit: raw.package_unit || "",
+        packageDescription: raw.package_description || "",
+        brand: raw.brand || "",
         categoryId: raw.category_id ?? null,
         categoryName: categoryNameById.get(Number(raw.category_id)) || "-",
         referencePrice: raw.reference_price ?? 0,
         manufacturerCode: raw.manufacturer_code || "",
         manufacturerName: enterpriseByCode.get(raw.manufacturer_code) || raw.manufacturer_code || "-",
+        supplierCode: raw.supplier_code || "",
+        supplierName: enterpriseByCode.get(raw.supplier_code) || raw.supplier_code || "-",
         remark: normalizeRemark(raw.remark),
       };
     case "material-supplier-catalog":
@@ -78,7 +152,7 @@ export function enrichRecord(moduleKey, item, supportState) {
         supplierCode: raw.supplier_code || "",
         supplierName: enterpriseByCode.get(raw.supplier_code) || raw.supplier_code || "-",
         materialCode: raw.material_code || "",
-        materialName: materialByCode.get(raw.material_code) || raw.material_code || "-",
+        materialName: materialNameByCode.get(raw.material_code) || raw.material_code || "-",
         supplyMode: raw.supply_mode || "",
         remark: normalizeRemark(raw.remark),
       };
@@ -90,6 +164,10 @@ export function enrichRecord(moduleKey, item, supportState) {
         inboundMode: raw.inbound_mode || "",
         managerUserId: raw.manager_user_id ?? null,
         managerName: userById.get(Number(raw.manager_user_id)) || raw.manager_user_id || "-",
+        receiveConfirmFlag: normalizeFlag(raw.receive_confirm_flag),
+        monthlyAuthFlag: normalizeFlag(raw.monthly_auth_flag),
+        unfinishedRestrictFlag: normalizeFlag(raw.unfinished_restrict_flag),
+        userPermissionFlag: normalizeFlag(raw.user_permission_flag),
         remark: normalizeRemark(raw.remark),
       };
     case "base-dictionaries":
@@ -104,11 +182,11 @@ export function enrichRecord(moduleKey, item, supportState) {
       return {
         ...item,
         materialCode: raw.material_code || "",
-        materialName: materialByCode.get(raw.material_code) || raw.material_code || "-",
+        materialName: materialNameByCode.get(raw.material_code) || raw.material_code || "-",
         warehouseCode: raw.warehouse_code || "",
         warehouseName: warehouseByCode.get(raw.warehouse_code) || raw.warehouse_code || "-",
         openingQty: raw.opening_qty ?? 0,
-        unit: raw.unit || "",
+        unit: materialByCode.get(raw.material_code)?.unit || raw.unit || "",
         remark: normalizeRemark(raw.remark),
       };
     case "accounting-periods":
@@ -126,6 +204,7 @@ export function enrichRecord(moduleKey, item, supportState) {
         serialLength: raw.serial_length ?? "",
         startSerialNo: raw.start_serial_no ?? "",
         currentSerialNo: raw.current_serial_no ?? "",
+        previewCode: documentRulePreviewText(raw),
       };
     default:
       return item;
@@ -193,27 +272,32 @@ export function matchesFixedFilters(row, fixedFilters = {}) {
 
 export function buildDefaultForm(config, selectedCategoryRecord, record = null) {
   if (config.moduleKey === "material-categories") {
+    const selectedLevel = Number(selectedCategoryRecord?.categoryLevel || 0);
+    const canCreateChild = selectedCategoryRecord && selectedLevel < 3;
     return {
       code: record?.code || "",
       name: record?.name || "",
-      categoryLevel: record?.categoryLevel || (selectedCategoryRecord ? Math.min(selectedCategoryRecord.categoryLevel + 1, 3) : 1),
-      parentId: record?.parentId ?? (selectedCategoryRecord ? selectedCategoryRecord.id : undefined),
+      categoryLevel: record?.categoryLevel || (canCreateChild ? selectedLevel + 1 : 1),
+      parentId: record?.parentId ?? (canCreateChild ? selectedCategoryRecord.id : undefined),
       remark: record?.remark || "",
     };
   }
 
   const form = {};
   for (const field of config.formFields || []) {
-    form[field.key] = record?.[field.key] ?? "";
+    form[field.key] = field.type === "checkbox" ? normalizeFlag(record?.[field.key]) : record?.[field.key] ?? "";
   }
   if (config.moduleKey === "base-dictionaries" && !record) {
     form.dictSource = "custom";
   }
-  if (config.moduleKey === "accounting-periods" && !record && !form.bizStatus) {
-    form.bizStatus = "会计期间";
+  if (config.moduleKey === "accounting-periods" && !record) {
+    form.bizStatus = form.bizStatus || "月度";
+  }
+  if (config.moduleKey === "inventory-opening") {
+    form.bizStatus = form.bizStatus || "待审核";
   }
   if (config.moduleKey === "document-number-rules" && !record) {
-    form.serialLength = form.serialLength || 4;
+    form.serialLength = form.serialLength || 6;
     form.startSerialNo = form.startSerialNo || 1;
     form.currentSerialNo = form.currentSerialNo || 1;
   }
@@ -226,9 +310,10 @@ export function buildDefaultForm(config, selectedCategoryRecord, record = null) 
 export function buildPayload(config, form) {
   const payload = {};
   for (const field of config.formFields || []) {
+    if (field.excludeFromPayload) continue;
     const value = form[field.key];
     if (value !== undefined && value !== "") {
-      payload[field.key] = value;
+      payload[field.key] = field.type === "checkbox" ? normalizeFlag(value) : value;
     }
   }
   if (config.fixedFilters?.enterpriseType) {

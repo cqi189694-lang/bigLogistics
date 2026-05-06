@@ -38,6 +38,16 @@ export default function defineAppWorkflowNode(sequelize) {
         type: DataTypes.INTEGER,
         allowNull: true,
       },
+      version: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 1,
+      },
+      is_latest: {
+        type: DataTypes.TINYINT,
+        allowNull: false,
+        defaultValue: 1,
+      },
       enabled: {
         type: DataTypes.TINYINT,
         allowNull: false,

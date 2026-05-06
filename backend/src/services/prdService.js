@@ -1,4 +1,5 @@
 ﻿import { moduleKeySet, prdModules } from "../config/prdModules.js";
+import * as XLSX from "xlsx";
 import { HttpError } from "../utils/httpError.js";
 import { nextId, readDb, writeDb } from "../repositories/prdRepository.js";
 import { readBusinessDb } from "../repositories/businessRepository.js";
@@ -27,6 +28,246 @@ function nowISO() {
   return new Date().toISOString();
 }
 
+const REPORT_EXPORT_LIMIT = 100000;
+const reportExportRateBuckets = new Map();
+
+function normalizeExportFormat(format) {
+  return String(format || "").trim().toLowerCase() === "pdf" ? "pdf" : "excel";
+}
+
+function exportTimestamp() {
+  return nowISO().replace(/[-:.TZ]/g, "").slice(0, 14);
+}
+
+function safeFileNamePart(value) {
+  return String(value || "")
+    .trim()
+    .replace(/[\\/:*?"<>|]/g, "_")
+    .replace(/\s+/g, "")
+    || "report";
+}
+
+function reportExportFileName(data, format) {
+  const filters = data.filters || {};
+  const startDate = filters.startDate || "all";
+  const endDate = filters.endDate || "all";
+  const ext = format === "pdf" ? "pdf" : "xlsx";
+  return `${safeFileNamePart(reportPrintTitle(data.reportType))}_${startDate}_${endDate}_${exportTimestamp()}.${ext}`;
+}
+
+function assertReportExportAllowed(operator) {
+  const key = String(operator || "anonymous");
+  const now = Date.now();
+  const recent = (reportExportRateBuckets.get(key) || []).filter((item) => now - item < 60000);
+  if (recent.length >= 3) {
+    throw new HttpError(429, "同一用户每分钟最多导出 3 次，请稍后再试");
+  }
+  recent.push(now);
+  reportExportRateBuckets.set(key, recent);
+}
+
+function reportExportRowKey(row = {}, index = 0, reportType = "") {
+  return String(
+    row.id ||
+    row.orderNo ||
+    row.relatedOrderId ||
+    row.materialCode ||
+    row.code ||
+    row.month ||
+    row.name ||
+    `${reportType}-${index}`
+  );
+}
+
+function applyReportTableKeyword(rows, keyword) {
+  const needle = String(keyword || "").trim().toLowerCase();
+  if (!needle) return rows;
+  return rows.filter((item) => JSON.stringify(item).toLowerCase().includes(needle));
+}
+
+function resolveReportExportRows(data, payload = {}) {
+  const filteredRows = applyReportTableKeyword(data.rows || [], payload.tableKeyword);
+  const scope = String(payload.scope || "all");
+  if (["current", "currentPage"].includes(scope)) {
+    const rowKeys = Array.isArray(payload.rowKeys)
+      ? payload.rowKeys.map((item) => String(item))
+      : String(payload.rowKeys || "").split(",").map((item) => item.trim()).filter(Boolean);
+    if (rowKeys.length) {
+      const rowsByKey = new Map(
+        filteredRows.map((row, index) => [reportExportRowKey(row, index, data.reportType), row])
+      );
+      return rowKeys.map((key) => rowsByKey.get(key)).filter(Boolean);
+    }
+    const page = Math.max(Number(payload.page || 1), 1);
+    const pageSize = Math.max(Number(payload.pageSize || 20), 1);
+    return filteredRows.slice((page - 1) * pageSize, page * pageSize);
+  }
+  return filteredRows;
+}
+
+function formatReportExportCell(value, key = "") {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value === "number") return Number.isFinite(value) ? Number(value.toFixed(2)) : "";
+  return previewValueLabel(key, value);
+}
+
+function buildReportSummaryRow(rows, columns) {
+  const summary = {};
+  let hasNumericValue = false;
+  for (const column of columns) {
+    const total = rows.reduce((sum, row) => {
+      const value = Number(row[column.key]);
+      return Number.isFinite(value) ? sum + value : sum;
+    }, 0);
+    if (rows.some((row) => Number.isFinite(Number(row[column.key])))) {
+      summary[column.key] = Number(total.toFixed(2));
+      hasNumericValue = true;
+    } else {
+      summary[column.key] = "";
+    }
+  }
+  if (!hasNumericValue) return null;
+  if (columns[0]) summary[columns[0].key] = "合计";
+  return summary;
+}
+
+function buildReportXlsxBuffer(data, rows) {
+  const columns = data.columns || [];
+  const summaryRow = buildReportSummaryRow(rows, columns);
+  const headerRows = [
+    [reportPrintTitle(data.reportType)],
+    [`统计范围：${data.filters?.startDate || "-"} 至 ${data.filters?.endDate || "-"}；生成时间：${nowISO()}`],
+    columns.map((column) => column.label || column.key),
+  ];
+  const bodyRows = rows.map((row) =>
+    columns.map((column) => formatReportExportCell(row[column.key], column.key))
+  );
+  const tableRows = summaryRow
+    ? [...bodyRows, columns.map((column) => formatReportExportCell(summaryRow[column.key], column.key))]
+    : bodyRows;
+  const sheet = XLSX.utils.aoa_to_sheet([...headerRows, ...tableRows]);
+  if (columns.length > 1) {
+    sheet["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: columns.length - 1 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: columns.length - 1 } },
+    ];
+  }
+  sheet["!cols"] = columns.map((column) => ({
+    wch: Math.max(12, String(column.label || column.key).length * 2),
+  }));
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, sheet, "报表数据");
+  return XLSX.write(workbook, { bookType: "xlsx", type: "buffer" });
+}
+
+function toUtf16BeHex(value) {
+  const source = Buffer.from(String(value ?? ""), "utf16le");
+  const target = Buffer.alloc(source.length);
+  for (let index = 0; index < source.length; index += 2) {
+    target[index] = source[index + 1];
+    target[index + 1] = source[index];
+  }
+  return target.toString("hex").toUpperCase();
+}
+
+function wrapPdfLine(value, maxUnits = 82) {
+  const chunks = [];
+  let current = "";
+  let units = 0;
+  for (const char of String(value ?? "")) {
+    const charUnits = char.charCodeAt(0) > 255 ? 2 : 1;
+    if (units + charUnits > maxUnits && current) {
+      chunks.push(current);
+      current = "";
+      units = 0;
+    }
+    current += char;
+    units += charUnits;
+  }
+  if (current || chunks.length === 0) chunks.push(current);
+  return chunks;
+}
+
+function buildReportPdfBuffer(data, rows) {
+  const columns = data.columns || [];
+  const summaryRow = buildReportSummaryRow(rows, columns);
+  const lines = [
+    reportPrintTitle(data.reportType),
+    `统计范围：${data.filters?.startDate || "-"} 至 ${data.filters?.endDate || "-"}；生成时间：${nowISO()}`,
+    columns.map((column) => column.label || column.key).join(" | "),
+    ...rows.map((row) =>
+      columns.map((column) => formatReportExportCell(row[column.key], column.key)).join(" | ")
+    ),
+  ];
+  if (summaryRow) {
+    lines.push(columns.map((column) => formatReportExportCell(summaryRow[column.key], column.key)).join(" | "));
+  }
+
+  const pages = [[]];
+  for (const line of lines.flatMap((item) => wrapPdfLine(item))) {
+    if (pages[pages.length - 1].length >= 48) pages.push([]);
+    pages[pages.length - 1].push(line);
+  }
+
+  const objects = [];
+  const addObject = (content = "") => {
+    objects.push(content);
+    return objects.length;
+  };
+  const catalogId = addObject();
+  const pagesId = addObject();
+  const descriptorId = addObject("<< /Type /FontDescriptor /FontName /STSong-Light /Flags 4 /FontBBox [0 -120 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 80 >>");
+  const cidFontId = addObject(`<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /FontDescriptor ${descriptorId} 0 R >>`);
+  const fontId = addObject(`<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [${cidFontId} 0 R] >>`);
+  const pageIds = pages.map((pageLines, pageIndex) => {
+    const stream = pageLines
+      .map((line, index) => {
+        const fontSize = pageIndex === 0 && index === 0 ? 14 : 9;
+        const y = 800 - index * 15;
+        return `BT /F1 ${fontSize} Tf 40 ${y} Td <${toUtf16BeHex(line)}> Tj ET\n`;
+      })
+      .join("");
+    const contentId = addObject(`<< /Length ${Buffer.byteLength(stream, "utf8")} >>\nstream\n${stream}endstream`);
+    return addObject(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentId} 0 R >>`);
+  });
+  objects[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
+  objects[pagesId - 1] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`;
+
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  objects.forEach((content, index) => {
+    offsets[index + 1] = Buffer.byteLength(pdf, "utf8");
+    pdf += `${index + 1} 0 obj\n${content}\nendobj\n`;
+  });
+  const xrefOffset = Buffer.byteLength(pdf, "utf8");
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let index = 1; index <= objects.length; index += 1) {
+    pdf += `${String(offsets[index]).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  return Buffer.from(pdf, "utf8");
+}
+
+function buildReportExportFile(data, payload = {}) {
+  const format = normalizeExportFormat(payload.format);
+  const rows = resolveReportExportRows(data, payload);
+  if (!rows.length) throw new HttpError(400, "暂无报表数据可导出，请先查询有效数据");
+  if (rows.length > REPORT_EXPORT_LIMIT) {
+    throw new HttpError(400, "导出数据量过大，请缩小查询范围，分批次导出");
+  }
+  return {
+    reportType: data.reportType,
+    format,
+    rowCount: rows.length,
+    fileName: reportExportFileName(data, format),
+    contentType:
+      format === "pdf"
+        ? "application/pdf"
+        : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    content: format === "pdf" ? buildReportPdfBuffer(data, rows) : buildReportXlsxBuffer(data, rows),
+  };
+}
+
 function ensureModule(moduleKey) {
   if (!moduleKeySet.has(moduleKey)) {
     throw new HttpError(404, `Module '${moduleKey}' not found`);
@@ -39,6 +280,11 @@ function codePrefix(moduleKey) {
     .map((p) => p.slice(0, 3).toUpperCase())
     .join("")
     .slice(0, 8);
+}
+
+function buildCloneCode(sourceCode, moduleKey, sourceId = "") {
+  const suffix = `-C${String(sourceId || "").slice(-3)}${Date.now().toString(36).slice(-5).toUpperCase()}`;
+  return `${String(sourceCode || codePrefix(moduleKey)).slice(0, Math.max(1, 20 - suffix.length))}${suffix}`;
 }
 
 export function getModuleCatalog() {
@@ -338,7 +584,9 @@ function logReportAction(db, action, reportType, detail) {
     reportType,
     detail,
     operateTime: nowISO(),
-    operateUser: detail?.operator || "admin"
+    operateUser: detail?.operator || "admin",
+    ipAddress: detail?.ipAddress || "",
+    operateResult: detail?.operateResult || "success"
   });
 }
 
@@ -828,6 +1076,71 @@ function todayText() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function normalizeBatchYear(value, label) {
+  const year = Number(value);
+  if (!Number.isInteger(year) || year < 2000 || year > 2099) {
+    throw new HttpError(400, `${label}必须在 2000-2099 之间`);
+  }
+  return year;
+}
+
+function dateText(year, month, day = 1) {
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function monthEndText(year, month) {
+  return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+}
+
+function buildAccountingPeriodRows(startYear, endYear, periodType) {
+  const rows = [];
+  for (let year = startYear; year <= endYear; year += 1) {
+    if (periodType === "季度") {
+      for (let quarter = 1; quarter <= 4; quarter += 1) {
+        const startMonth = (quarter - 1) * 3 + 1;
+        const endMonth = quarter * 3;
+        rows.push({
+          code: `${year}Q${quarter}`,
+          startDate: dateText(year, startMonth),
+          endDate: monthEndText(year, endMonth),
+        });
+      }
+    } else {
+      for (let month = 1; month <= 12; month += 1) {
+        rows.push({
+          code: `${year}${String(month).padStart(2, "0")}`,
+          startDate: dateText(year, month),
+          endDate: monthEndText(year, month),
+        });
+      }
+    }
+  }
+  return rows;
+}
+
+function normalizeDocumentRulePart(value, label) {
+  const text = String(value ?? "").trim();
+  if (text.length > 10) throw new HttpError(400, `${label}不能超过 10 个字符`);
+  if (text && !/^[\x21-\x7E]*$/.test(text)) {
+    throw new HttpError(400, `${label}仅支持字母、数字和英文符号`);
+  }
+  return text;
+}
+
+function buildDocumentRulePreview(payload = {}) {
+  const prefix = normalizeDocumentRulePart(payload.prefix, "前缀");
+  const suffix = normalizeDocumentRulePart(payload.suffix, "后缀");
+  const serialLength = Number(payload.serialLength ?? 6);
+  if (!Number.isInteger(serialLength) || serialLength < 1 || serialLength > 10) {
+    throw new HttpError(400, "流水位数必须在 1-10 之间");
+  }
+  const serialNo = Number(payload.currentSerialNo ?? payload.startSerialNo ?? payload.serial ?? 1);
+  if (!Number.isInteger(serialNo) || serialNo < 1) {
+    throw new HttpError(400, "当前流水号必须大于 0");
+  }
+  return `${prefix}${String(serialNo).padStart(serialLength, "0")}${suffix}`;
+}
+
 function reportPrintTitle(reportType) {
   return prdModules.find((item) => item.key === reportType)?.name || reportType || "Report";
 }
@@ -917,12 +1230,20 @@ function normalizeReportTemplateContent(content = {}) {
 
 function previewFieldValue(block, data, payload) {
   const filters = payload.filters || {};
+  const fieldKey = block.fieldKey || (String(block.key || "").startsWith("field:") ? String(block.key).slice(6) : "");
+  if (fieldKey) {
+    const sampleRow = data.rows?.[0] || {};
+    return previewValueLabel(fieldKey, sampleRow[fieldKey]);
+  }
   if (block.key === "title") return reportPrintTitle(data.reportType);
   if (block.key === "dateRange") return `${filters.startDate || "-"} ~ ${filters.endDate || "-"}`;
   if (block.key === "summary") return `共 ${data.summary?.totalRows ?? data.rows.length} 行`;
   if (block.key === "operator") return payload.operator || payload.userId || "admin";
   if (block.key === "remark") return "当前预览基于现有模板配置生成。";
-  return block.label || block.key || "-";
+  if (block.key === "logo") return block.content || "Logo / 图片";
+  if (block.key === "pageNumber") return block.content || "第 1 页 / 共 1 页";
+  if (block.key === "customText") return block.content || block.label || "自定义文本";
+  return block.content || block.label || block.key || "-";
 }
 
 function buildReportPreviewRows(data) {
@@ -945,8 +1266,19 @@ function buildReportPreviewRows(data) {
   }));
 }
 
-function buildPreviewTable(data) {
-  const columns = (data.columns || []).slice(0, 5);
+function buildPreviewTable(data, tableBlocks = []) {
+  const columnsByKey = new Map((data.columns || []).map((column) => [column.key, column]));
+  const selectedColumns = tableBlocks
+    .filter((block) => !block.hidden)
+    .map((block) => {
+      const fieldKey = block.fieldKey || (String(block.key || "").startsWith("field:") ? String(block.key).slice(6) : "");
+      const column = columnsByKey.get(fieldKey);
+      return column
+        ? { ...column, label: block.label || column.label || column.key }
+        : null;
+    })
+    .filter(Boolean);
+  const columns = (selectedColumns.length ? selectedColumns : (data.columns || [])).slice(0, 5);
   const rows = (data.rows || []).slice(0, 8).map((row, index) => ({
     key: row.orderNo || row.materialCode || `preview-${index + 1}`,
     cells: columns.map((column) => {
@@ -964,10 +1296,18 @@ function buildReportPreview(data, payload, template) {
   const normalized = normalizeReportTemplateContent(payload.templateContent || template?.content || {});
   const pageTitle = normalized.pageConfig?.pageTitle || `${reportPrintTitle(data.reportType)}打印预览`;
   const fields = [...normalized.layout.header, ...normalized.layout.summary, ...normalized.layout.footer]
+    .filter((block) => !block.hidden)
     .slice(0, 6)
     .map((block) => ({
       label: block.label || block.key || "Field",
       value: previewFieldValue(block, data, payload),
+      align: block.align || "left",
+      fontSize: Number(block.fontSize || 14),
+      bold: Boolean(block.bold),
+      italic: Boolean(block.italic),
+      color: block.color || "",
+      width: block.width || null,
+      height: block.height || null,
     }));
 
   return {
@@ -984,7 +1324,7 @@ function buildReportPreview(data, payload, template) {
     rows: buildReportPreviewRows(data),
     footer: normalized.pageConfig?.footerNote || "当前为打印预览，可继续打印或返回调整模板。",
     watermark: normalized.pageConfig?.watermark || "",
-    table: buildPreviewTable(data),
+    table: buildPreviewTable(data, normalized.layout.table),
     columns: data.columns,
     summary: data.summary,
   };
@@ -1001,10 +1341,17 @@ export async function queryReport(payload = {}) {
     updateTime: nowISO()
   };
   await saveDirectReportPreference(payload.userId || 0, data.reportType, data.filters);
-  logReportAction(db, "query", data.reportType, { filters: data.filters, operator });
+  logReportAction(db, "query", data.reportType, {
+    filters: data.filters,
+    operator,
+    ipAddress: payload.ipAddress,
+    operateResult: "success",
+  });
   await saveDirectReportLog("query", data.reportType, {
     filters: data.filters,
     operator,
+    ipAddress: payload.ipAddress,
+    operateResult: "success",
   });
   await writeDb(db);
   return data;
@@ -1013,47 +1360,67 @@ export async function queryReport(payload = {}) {
 export async function exportReport(payload = {}) {
   const db = await readDb();
   const data = await buildReportDataset(payload);
-  const format = payload.format || "excel";
+  const format = normalizeExportFormat(payload.format);
   const operator = payload.operator || payload.userId || "admin";
-  logReportAction(db, "export", data.reportType, { format, operator, filters: data.filters });
-  await saveDirectReportLog("export", data.reportType, {
+  assertReportExportAllowed(operator);
+  const file = buildReportExportFile(data, { ...payload, format });
+  const detail = {
     format,
+    scope: payload.scope || "all",
+    fileName: file.fileName,
+    rowCount: file.rowCount,
     filters: data.filters,
     operator,
+    ipAddress: payload.ipAddress,
+    operateResult: "success",
+  };
+  logReportAction(db, "export", data.reportType, detail);
+  await saveDirectReportLog("export", data.reportType, {
+    ...detail,
   });
   await writeDb(db);
-  return {
-    reportType: data.reportType,
-    format,
-    exportedAt: nowISO(),
-    fileName: `${data.reportType}_${Date.now()}.${format === "pdf" ? "pdf" : "xlsx"}`,
-    columns: data.columns,
-    rows: data.rows,
-    summary: data.summary
-  };
+  return file;
 }
 
-export async function printReport(payload = {}) {
+async function buildReportPrintResult(payload = {}, { logPrintAction = true } = {}) {
   const db = await readDb();
   const data = await buildReportDataset(payload);
   const directTemplates = await listDirectModuleTemplates("report-center");
   const templates = directTemplates || (db.templates["report-center"] || []).filter((item) => item.deleteFlag !== 1);
   const template = templates.find((item) => Number(item.id) === Number(payload.templateId)) || templates.find((item) => item.isDefault === 1) || null;
   const preview = buildReportPreview(data, payload, template);
-  const operator = payload.operator || payload.userId || "admin";
-  logReportAction(db, "print", data.reportType, { templateId: template?.id || null, operator, filters: data.filters });
-  await saveDirectReportLog("print", data.reportType, {
-    templateId: template?.id || null,
-    filters: data.filters,
-    operator,
-  });
-  await writeDb(db);
+  if (logPrintAction) {
+    const operator = payload.operator || payload.userId || "admin";
+    logReportAction(db, "print", data.reportType, {
+      templateId: template?.id || null,
+      operator,
+      filters: data.filters,
+      ipAddress: payload.ipAddress,
+      operateResult: "success",
+    });
+    await saveDirectReportLog("print", data.reportType, {
+      templateId: template?.id || null,
+      filters: data.filters,
+      operator,
+      ipAddress: payload.ipAddress,
+      operateResult: "success",
+    });
+    await writeDb(db);
+  }
   return {
     reportType: data.reportType,
     printedAt: nowISO(),
     template,
     preview,
   };
+}
+
+export async function previewReport(payload = {}) {
+  return buildReportPrintResult(payload, { logPrintAction: false });
+}
+
+export async function printReport(payload = {}) {
+  return buildReportPrintResult(payload, { logPrintAction: true });
 }
 
 function parseReportLogTime(value) {
@@ -1155,47 +1522,72 @@ export async function runSpecialOperation(moduleKey, operation, payload = {}) {
   }
 
   if (operation === "clone" && moduleKey === "material-master") {
-    const source = await getDirectModuleRecord(moduleKey, payload.sourceId);
-    if (!source) throw new HttpError(404, "Source record not found");
-    const created = await createDirectModuleRecord(moduleKey, {
-      code: `${source.code || codePrefix(moduleKey)}-CLONE-${Date.now()}`,
-      name: `${source.name || "物资"}-克隆`,
-      status: source.status ?? 1,
-      specification: source.raw?.specification || "",
-      unit: source.raw?.unit || "",
-      categoryId: source.raw?.category_id ?? null,
-      referencePrice: source.raw?.reference_price ?? 0,
-      manufacturerCode: source.raw?.manufacturer_code || "",
-      remark: source.raw?.remark || "",
-    });
-    return { operation, cloned: created };
+    const sourceIds = Array.isArray(payload.sourceIds) ? payload.sourceIds : [payload.sourceId];
+    const normalizedSourceIds = sourceIds.filter((id) => id !== undefined && id !== null && id !== "");
+    if (!normalizedSourceIds.length) throw new HttpError(400, "Please select records to clone");
+
+    const cloned = [];
+    for (const sourceId of normalizedSourceIds) {
+      const source = await getDirectModuleRecord(moduleKey, sourceId);
+      if (!source) throw new HttpError(404, "Source record not found");
+      cloned.push(await createDirectModuleRecord(moduleKey, {
+        code: buildCloneCode(source.code, moduleKey, source.id),
+        name: `${source.name || "物资"}-克隆`,
+        status: source.status ?? 1,
+        specification: source.raw?.specification || "",
+        unit: source.raw?.unit || "",
+        packageUnit: source.raw?.package_unit || "",
+        packageDescription: source.raw?.package_description || "",
+        brand: source.raw?.brand || "",
+        categoryId: source.raw?.category_id ?? null,
+        referencePrice: source.raw?.reference_price ?? 0,
+        manufacturerCode: source.raw?.manufacturer_code || "",
+        supplierCode: source.raw?.supplier_code || "",
+        remark: source.raw?.remark || "",
+      }));
+    }
+    return { operation, count: cloned.length, cloned: cloned.length === 1 ? cloned[0] : cloned };
   }
 
   if (operation === "batch-generate-periods" && moduleKey === "accounting-periods") {
-    const year = Number(payload.year || new Date().getFullYear());
+    const fallbackYear = new Date().getFullYear();
+    const startYear = normalizeBatchYear(payload.startYear ?? payload.year ?? fallbackYear, "起始年份");
+    const endYear = normalizeBatchYear(payload.endYear ?? payload.year ?? startYear, "结束年份");
+    const periodType = String(payload.periodType || "月度").trim();
+    if (!["月度", "季度"].includes(periodType)) {
+      throw new HttpError(400, "期间类型仅支持月度或季度");
+    }
+    if (endYear < startYear) {
+      throw new HttpError(400, "结束年份不能早于起始年份");
+    }
+    if (endYear - startYear + 1 > 10) {
+      throw new HttpError(400, "批量生成范围不能超过 10 年");
+    }
     const generated = [];
     const skipped = [];
-    const existing = await listRecords(moduleKey, { page: 1, pageSize: 1000 });
+    const existing = await listRecords(moduleKey, { page: 1, pageSize: 100000 });
     const existingCodes = new Set((existing.data || []).map((item) => item.code));
-    for (let month = 1; month <= 12; month += 1) {
-      const periodCode = `${year}${String(month).padStart(2, "0")}`;
-      if (existingCodes.has(periodCode)) {
-        skipped.push(periodCode);
+    for (const period of buildAccountingPeriodRows(startYear, endYear, periodType)) {
+      if (existingCodes.has(period.code)) {
+        skipped.push(period.code);
         continue;
       }
-      const endDate = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
       generated.push(
         await createDirectModuleRecord(moduleKey, {
-          code: periodCode,
-          startDate: `${year}-${String(month).padStart(2, "0")}-01`,
-          endDate,
-          status: 1,
-          bizStatus: "generated",
-          remark: `系统批量生成 ${periodCode}`,
+          code: period.code,
+          startDate: period.startDate,
+          endDate: period.endDate,
+          status: 0,
+          bizStatus: periodType,
+          remark: `系统批量生成${periodType}期间 ${period.code}`,
         })
       );
     }
-    return { operation, year, count: generated.length, generated, skipped };
+    return { operation, startYear, endYear, periodType, count: generated.length, generated, skipped };
+  }
+
+  if (operation === "preview-code" && moduleKey === "document-number-rules") {
+    return { operation, preview: buildDocumentRulePreview(payload) };
   }
 
   const db = await readDb();
@@ -1233,7 +1625,7 @@ export async function runSpecialOperation(moduleKey, operation, payload = {}) {
     const cloned = {
       ...source,
       id,
-      code: `${source.code || codePrefix(moduleKey)}-CLONE-${id}`,
+      code: buildCloneCode(source.code, moduleKey, id),
       name: `${source.name}-克隆`,
       bizStatus: "draft",
       createTime: nowISO(),
@@ -1243,12 +1635,6 @@ export async function runSpecialOperation(moduleKey, operation, payload = {}) {
     db.records[moduleKey] = bucket;
     await writeDb(db);
     return { operation, cloned };
-  }
-
-  if (operation === "preview-code" && moduleKey === "document-number-rules") {
-    const prefix = payload.prefix || "DOC";
-    const serial = String(payload.serial || 1).padStart(4, "0");
-    return { operation, preview: `${prefix}-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${serial}` };
   }
 
   if (operation === "monthly-action" && moduleKey === "warehouse-operations") {

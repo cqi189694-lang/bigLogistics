@@ -194,6 +194,7 @@ import { computed, reactive, ref, watch } from "vue";
 import { message, Modal } from "ant-design-vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuth } from "../composables/useAuth";
+import { formatIpAddress, formatLogContent, formatLogTarget, logOperateTypeLabel } from "../utils/logDisplay";
 import AdminLogsSection from "../components/admin/AdminLogsSection.vue";
 import AdminPageHeader from "../components/admin/AdminPageHeader.vue";
 import OrganizationEditorModal from "../components/admin/OrganizationEditorModal.vue";
@@ -486,10 +487,10 @@ const assignmentUserColumns = [
 
 const logColumns = [
   { title: "操作人", dataIndex: "operateUser", key: "operateUser" },
-  { title: "操作类型", dataIndex: "operateType", key: "operateType" },
-  { title: "对象", customRender: ({ record }) => `${record.targetType || "-"} ${record.targetId || ""}` },
-  { title: "内容", dataIndex: "operateContent", key: "operateContent" },
-  { title: "IP", dataIndex: "ipAddress", key: "ipAddress" },
+  { title: "操作类型", dataIndex: "operateTypeText", key: "operateType" },
+  { title: "对象", dataIndex: "targetText", key: "target" },
+  { title: "内容", dataIndex: "operateContentText", key: "operateContent" },
+  { title: "IP", dataIndex: "ipAddressText", key: "ipAddress" },
   { title: "时间", dataIndex: "operateTime", key: "operateTime", width: 180 },
 ];
 
@@ -672,7 +673,7 @@ const assignmentPermissionPreview = computed(() => {
 
 const logTypeOptions = computed(() =>
   [...new Set(logs.value.map((item) => item.operateType).filter(Boolean))].map((item) => ({
-    label: item,
+    label: logOperateTypeLabel(item),
     value: item,
   }))
 );
@@ -685,7 +686,7 @@ const pagedOrganizations = computed(() => paginate(filteredOrganizations.value, 
 const pagedRoles = computed(() => paginate(filteredRoles.value, rolePagination));
 const pagedPermissions = computed(() => paginate(filteredPermissions.value, permissionPagination));
 const pagedAssignmentUsers = computed(() => paginate(filteredAssignmentUsers.value, assignmentPagination));
-const pagedLogs = computed(() => paginate(filteredLogs.value, logPagination));
+const pagedLogs = computed(() => paginate(filteredLogs.value.map(formatAdminLogRow), logPagination));
 
 const userRowSelection = computed(() => {
   if (!canEditUsers.value && !canResetUserPasswords.value) return undefined;
@@ -719,6 +720,16 @@ function mapOrgTree(items = []) {
 
 function normalizeIds(values) {
   return (values || []).map(Number);
+}
+
+function formatAdminLogRow(item) {
+  return {
+    ...item,
+    operateTypeText: logOperateTypeLabel(item.operateType),
+    targetText: formatLogTarget(item),
+    operateContentText: formatLogContent(item.operateContent, item),
+    ipAddressText: formatIpAddress(item.ipAddress),
+  };
 }
 
 function compareText(left, right) {

@@ -47,6 +47,10 @@ export default function defineFirstWarehouseInbound(sequelize) {
     type: DataTypes.STRING(20),
     allowNull: true,
   },
+  warehouse_code: {
+    type: DataTypes.STRING(20),
+    allowNull: true,
+  },
   receiver: {
     type: DataTypes.STRING(20),
     allowNull: true,
@@ -87,6 +91,7 @@ export default function defineFirstWarehouseInbound(sequelize) {
       indexes: [
         { name: "uk_first_warehouse_inbound_no", unique: true, fields: ["inbound_no"] },
         { name: "idx_first_warehouse_inbound_status_create_time", fields: ["inbound_status","create_time"] },
+        { name: "idx_first_warehouse_inbound_warehouse_code_create_time", fields: ["warehouse_code","create_time"] },
       ],
     }
   );

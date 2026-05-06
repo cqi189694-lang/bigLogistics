@@ -3,6 +3,7 @@ import {
   createOrder,
   deleteOrder,
   deleteWarningConfig,
+  downloadMonthlyReport,
   downloadTemplate,
   exportOrders,
   getBusinessLogs,
@@ -11,6 +12,7 @@ import {
   getOrderDetail,
   getPrintTemplates,
   getOrderTimeline,
+  listWorkflowApprovers,
   deleteWarningRecord,
   handleWarningRecord,
   listOrders,
@@ -29,6 +31,15 @@ import {
   updateOrder,
 } from "../services/businessService.js";
 import { success } from "../utils/response.js";
+
+function sendAttachment(res, file) {
+  res.setHeader("Content-Type", file.contentType || "application/octet-stream");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${file.fileName}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`
+  );
+  res.send(file.content);
+}
 
 export async function getOverviewController(req, res, next) {
   try {
@@ -57,6 +68,14 @@ export async function getOrderDetailController(req, res, next) {
 export async function getModuleWorkflowController(req, res, next) {
   try {
     res.json(success(await getModuleWorkflow(req.params.moduleKey)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listWorkflowApproversController(req, res, next) {
+  try {
+    res.json(success(await listWorkflowApprovers(req.query)));
   } catch (error) {
     next(error);
   }
@@ -128,7 +147,7 @@ export async function timelineController(req, res, next) {
 
 export async function exportOrdersController(req, res, next) {
   try {
-    res.json(success(await exportOrders(req.params.moduleKey, req.query)));
+    sendAttachment(res, await exportOrders(req.params.moduleKey, req.query));
   } catch (error) {
     next(error);
   }
@@ -152,7 +171,7 @@ export async function printOrdersController(req, res, next) {
 
 export async function downloadTemplateController(req, res, next) {
   try {
-    res.json(success(await downloadTemplate(req.params.moduleKey, req.query)));
+    sendAttachment(res, await downloadTemplate(req.params.moduleKey, req.query));
   } catch (error) {
     next(error);
   }
@@ -192,7 +211,7 @@ export async function deleteWarningConfigController(req, res, next) {
 
 export async function runWarningScanController(req, res, next) {
   try {
-    res.json(success(await runWarningScan(), "warning scan completed"));
+    res.json(success(await runWarningScan({ actor: req.currentUser?.username || "system", source: "manual" }), "warning scan completed"));
   } catch (error) {
     next(error);
   }
@@ -249,6 +268,15 @@ export async function runMonthlyActionController(req, res, next) {
 export async function listMonthlyRecordsController(req, res, next) {
   try {
     res.json(success(await listMonthlyRecords()));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function downloadMonthlyReportController(req, res, next) {
+  try {
+    const report = await downloadMonthlyReport(req.params.id);
+    res.download(report.filePath, report.fileName);
   } catch (error) {
     next(error);
   }

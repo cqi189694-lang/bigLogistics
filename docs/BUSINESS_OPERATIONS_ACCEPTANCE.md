@@ -64,13 +64,33 @@
   - 退货：采购部门、供应商、退货库房、关联入库单号、日期、来源方式
   - 报损 / 报溢：库房、操作人、日期
 - 导出接口补齐当前页范围支持，前端会传入当前筛选条件和当前页单据 ID 集合，避免“界面筛过、导出仍全量”的偏差。
+- 导出与模板下载接口已改为真实附件响应：业务导出支持 Excel 兼容 `.xls` 与 `.pdf` 文件流，模板下载复用同一 Blob 下载链路，不再只返回文件名元数据。
 
 ## 验证
 
 - `node --check backend/src/config/businessPermissions.js`
+- `node --check backend/src/controllers/businessController.js`
 - `node --check backend/src/routes/business.js`
+- `node --check backend/src/models/FirstWarehouseInbound.js`
+- `node --check backend/src/database/init.js`
+- `node --check backend/src/repositories/businessRepository.js`
 - `node --check backend/src/services/businessService.js`
+- `node --check backend/src/services/businessDirectService.js`
+- `node --check backend/src/models/AppWorkflowNode.js && node --check backend/src/database/init.js && node --check backend/src/services/workflowService.js`
+- `node --check backend/src/jobs/workflowTimeoutReminderJob.js && node --check backend/src/services/workflowTimeoutReminderService.js`
+- `initDatabase()` 实测补齐 `t_app_workflow_node.approval_time_limit / version / is_latest`
+- `initDatabase()` 实测补齐 8 张业务审批实例表的 `timeout_reminded / timeout_remind_time`
+- 临时 scope 实测保存两版审批模板后，旧版 `is_latest = 0`，新版 `is_latest = 1`，读取结果仅返回最新版
+- 临时采购审批实例实测超时扫描：首次扫描生成 1 条提醒并标记已提醒，二次扫描不重复提醒
 - `npm run build --workspace frontend`
+
+## 最新进展（2026-04-30）
+
+- 一级库入库录入弹窗补齐 PRD 关联选择：采购部门改为组织/部门下拉，库管员、采购员、收货人改为启用用户下拉，其中库管员优先筛选库管角色。
+- 一级库入库供应商、物资下拉仅展示启用数据；后端仍保留禁用供应商/物资校验，避免绕过前端提交。
+- 一级库入库“参照采购”链路补齐：关联采购单号改为已审核采购单下拉，选择后自动带出采购部门、采购员、供应商和采购明细；采购明细带入入库明细时跳过已禁用物资并提示。
+- 一级库入库单据详情补齐 PRD 审核页布局：左侧展示基础信息、物资明细、金额数量汇总，右侧展示审核操作、流程时间线和审批进度。
+- 一级库入库补齐其他细节校验：送货单号保存前查重并由后端兜底拦截；入库金额与数量、单价不一致时弹出确认，未确认的异常金额后端拒绝保存。
 
 ## 最新进展（2026-04-23）
 
@@ -79,3 +99,23 @@
 - 业务单据重新提交时会先清空旧审批实例再重建，避免历史审批节点残留导致实例重复。
 - 审批动作已改为优先使用登录态用户，前端业务作业页的“通过/驳回”按钮会按当前激活节点的待审名单收敛，不再只看单据状态。
 - 审批配置抽屉补充了“审核时限（小时）”录入位，为后续超时提醒任务做字段准备；本轮尚未实现定时提醒。
+- 审批配置抽屉的审批人录入已由逗号分隔文本改为系统用户多选器，候选人来自启用状态的 `t_sys_user`，保存时继续提交账号数组以兼容现有审批流转。
+- 审批模板配置已改为版本化保存：`t_app_workflow_node` 增加 `version / is_latest`，保存新流程时旧版本仅置为历史版本，读取与单据提交只使用 `is_latest = 1` 的当前配置。
+- 审批超时提醒任务已补齐：启动后默认每 10 分钟扫描一次当前待审节点，超过 `approval_time_limit` 且未提醒过的审批行会写入系统操作日志并标记 `timeout_reminded = 1`，避免重复提醒。
+
+## 最新进展（2026-04-27）
+
+- 一级库入库补齐 `入库库房` 字段：
+  - 前端新增 / 编辑弹窗增加库房选择，列表和详情展示入库库房
+  - 后端入库单校验要求 `warehouseCode` 合法且启用
+  - 入库列表查询支持按库房过滤
+  - 入库单持久化到 `t_first_warehouse_inbound.warehouse_code`
+- 入库单已纳入库房管理联动：
+  - 库房暂封、预月结、正式月结会阻止对应库房入库单新增 / 修改 / 删除 / 提交 / 审批
+  - 指定库房一键核查会包含该库房入库单
+  - 库存预警当前库存计算已纳入已审核入库数量
+
+## 仍需后续联动确认
+
+1. 入库主表新增 `warehouse_code` 属于当前实现为补齐库房联动能力的扩展字段，历史数据若为空，需要通过数据修复或默认库房规则补齐后才能完整参与库房维度统计。
+2. PRD 要求入库库存更新异常时提供更明确的恢复路径；当前仍主要通过审批结果状态和错误提示暴露异常。

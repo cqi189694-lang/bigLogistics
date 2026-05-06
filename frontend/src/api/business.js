@@ -16,6 +16,10 @@ export function fetchBusinessWorkflow(moduleKey) {
   return http.get(`/business/${moduleKey}/workflow`);
 }
 
+export function fetchWorkflowApprovers(params = {}) {
+  return http.get("/business/workflow-approvers", { params });
+}
+
 export function saveBusinessWorkflow(moduleKey, workflow) {
   return http.put(`/business/${moduleKey}/workflow`, { workflow });
 }
@@ -49,7 +53,7 @@ export function fetchBusinessTimeline(moduleKey, id) {
 }
 
 export function exportBusinessOrders(moduleKey, params = {}) {
-  return http.get(`/business/${moduleKey}/export/file`, { params });
+  return http.get(`/business/${moduleKey}/export/file`, { params, responseType: "blob" });
 }
 
 export function fetchBusinessPrintTemplates(moduleKey) {
@@ -61,7 +65,7 @@ export function printBusinessOrders(moduleKey, payload = {}) {
 }
 
 export function downloadBusinessTemplate(moduleKey, params = {}) {
-  return http.get(`/business/${moduleKey}/template/file`, { params });
+  return http.get(`/business/${moduleKey}/template/file`, { params, responseType: "blob" });
 }
 
 export function fetchBusinessLogs() {
@@ -110,4 +114,8 @@ export function runMonthlyAction(payload) {
 
 export function fetchMonthlyRecords() {
   return http.get("/business/monthly-records");
+}
+
+export function downloadMonthlyReport(id) {
+  return http.get(`/business/monthly-records/${id}/report`, { responseType: "blob" });
 }

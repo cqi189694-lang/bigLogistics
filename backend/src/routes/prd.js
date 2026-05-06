@@ -2,6 +2,8 @@ import { Router } from "express";
 import * as ctrl from "../controllers/prdController.js";
 import { requireAuth, requirePermission } from "../middleware/requirePermission.js";
 import { masterDataModulePermissions } from "../config/masterDataPermissions.js";
+import { reportPermissionGroups } from "../config/reportPermissions.js";
+import { warehousePermissions, warehouseReadPermissionCodes } from "../config/warehousePermissions.js";
 
 const router = Router();
 
@@ -39,16 +41,29 @@ function isReadOnlyModuleRequest(req) {
 function modulePermission(req, res, next) {
   const moduleKey = req.params.moduleKey;
   const masterPermission = masterDataModulePermissions[moduleKey];
+  const reportPermission = (() => {
+    if (moduleKey !== "report-center") return null;
+    const method = String(req.method || "").toUpperCase();
+    const path = req.path || req.originalUrl || "";
+    if (/\/templates/.test(path)) {
+      if (method === "GET") return reportPermissionGroups.templateRead;
+      if (["POST", "PUT"].includes(method)) return reportPermissionGroups.templateDesign;
+      return reportPermissionGroups.templateWrite;
+    }
+    if (/\/print$/.test(path)) return reportPermissionGroups.print;
+    if (method === "GET") return reportPermissionGroups.query;
+    return reportPermissionGroups.templateWrite;
+  })();
   const permissionCodes =
     systemModulePermissions[moduleKey] ||
-    (moduleKey === "report-center" ? ["sys:report:manage"] : null) ||
-    (moduleKey === "purchase-orders" ? ["sys:data:warehouse:wh01"] : null) ||
+    reportPermission ||
+    (moduleKey === "purchase-orders" ? ["sys:biz:purchase:view", "sys:biz:purchase:manage"] : null) ||
     (masterPermission
       ? isReadOnlyModuleRequest(req)
         ? [masterPermission.view, masterPermission.manage]
         : [masterPermission.manage]
       : null) ||
-    (warehouseModules.has(moduleKey) ? ["sys:data:warehouse:wh01"] : null);
+    (warehouseModules.has(moduleKey) ? warehouseReadPermissionCodes : null);
 
   if (!permissionCodes) {
     const error = new Error("未配置模块权限，拒绝访问");
@@ -64,14 +79,15 @@ router.use(requireAuth());
 
 router.get("/modules", ctrl.getModules);
 
-router.post("/report-center/query", requirePermission("sys:report:manage"), ctrl.reportQuery);
-router.post("/report-center/export", requirePermission("sys:report:manage"), ctrl.reportExport);
-router.post("/report-center/print", requirePermission("sys:report:manage"), ctrl.reportPrint);
-router.get("/report-center/logs", requirePermission("sys:report:manage"), ctrl.reportLogs);
-router.get("/report-center/preference", requirePermission("sys:report:manage"), ctrl.reportPreference);
+router.post("/report-center/query", requirePermission(reportPermissionGroups.query), ctrl.reportQuery);
+router.post("/report-center/export", requirePermission(reportPermissionGroups.export), ctrl.reportExport);
+router.post("/report-center/print", requirePermission(reportPermissionGroups.print), ctrl.reportPrint);
+router.post("/report-center/preview", requirePermission(reportPermissionGroups.templateDesign), ctrl.reportPreview);
+router.get("/report-center/logs", requirePermission(reportPermissionGroups.logView), ctrl.reportLogs);
+router.get("/report-center/preference", requirePermission(reportPermissionGroups.query), ctrl.reportPreference);
 
-router.get("/warehouse-operations/one-click-check", requirePermission("sys:data:warehouse:wh01"), ctrl.oneClickCheck);
-router.post("/warehouse-operations/warning-scan", requirePermission("sys:data:warehouse:wh01"), ctrl.stockWarningScan);
+router.get("/warehouse-operations/one-click-check", requirePermission(warehousePermissions.auditRun), ctrl.oneClickCheck);
+router.post("/warehouse-operations/warning-scan", requirePermission(warehousePermissions.warningScan), ctrl.stockWarningScan);
 
 router.patch("/users/records/:id/reset-password", requirePermission("sys:user:reset-password"), ctrl.resetPassword);
 

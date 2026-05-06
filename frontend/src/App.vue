@@ -52,7 +52,10 @@
 
         <a-dropdown trigger="click">
           <button class="app-account-menu" type="button">
-            <span class="app-account-menu__avatar">{{ accountInitial }}</span>
+            <span class="app-account-menu__avatar">
+              <img v-if="accountAvatarUrl" :src="accountAvatarUrl" alt="当前头像" />
+              <span v-else>{{ accountInitial }}</span>
+            </span>
             <span class="app-account-menu__name">{{ accountName }}</span>
             <DownOutlined />
           </button>
@@ -166,6 +169,8 @@ import {
 import { navTree as baseNavTree } from "./config/navigation";
 import { businessRoutePermissions } from "./config/businessPermissions";
 import { masterDataRoutePermissions } from "./config/masterDataPermissions";
+import { reportRoutePermissions } from "./config/reportPermissions";
+import { warehouseRoutePermissions } from "./config/warehousePermissions";
 import { changePassword } from "./api/auth";
 import { useAuth } from "./composables/useAuth";
 
@@ -214,16 +219,8 @@ const routePermissionMap = {
   "/system/logs": "sys:log:view",
   ...masterDataRoutePermissions,
   ...businessRoutePermissions,
-  "/warehouse/overview": "sys:data:warehouse:wh01",
-  "/warehouse/monthly-closing": "sys:data:warehouse:wh01",
-  "/warehouse/audit": "sys:data:warehouse:wh01",
-  "/warehouse/inventory-alerts": "sys:data:warehouse:wh01",
-  "/reports/query": "sys:report:manage",
-  "/reports/financial": "sys:report:manage",
-  "/reports/inventory": "sys:report:manage",
-  "/reports/template-designer": "sys:report:manage",
-  "/reports/template-manager": "sys:report:manage",
-  "/reports/operation-logs": "sys:report:manage",
+  ...warehouseRoutePermissions,
+  ...reportRoutePermissions,
 };
 
 const navTree = computed(() =>
@@ -241,6 +238,7 @@ const pageTitle = computed(() => route.meta.title || "医疗后勤平台");
 const currentSection = computed(() => route.meta.section || "home");
 const accountName = computed(() => currentUser.value?.realName || currentUser.value?.username || "admin");
 const accountInitial = computed(() => accountName.value.slice(0, 1).toUpperCase());
+const accountAvatarUrl = computed(() => currentUser.value?.avatarUrl || "");
 const mustChangePassword = computed(() => currentUser.value?.forceChangePassword === 1);
 const passwordRules = {
   oldPassword: [{ required: true, message: "请输入原密码", trigger: "blur" }],

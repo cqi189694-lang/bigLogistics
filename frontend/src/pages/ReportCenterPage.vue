@@ -7,10 +7,7 @@
             :form="form"
             :date-range="dateRange"
             :range-preset="rangePreset"
-            :current-report-label="activeReportLabel"
             :current-group="currentGroup"
-            :current-group-label="currentGroupLabel"
-            :group-options="queryGroupOptions"
             :report-options="currentQueryReportOptions"
             :document-status-options="documentStatusOptions"
             :inventory-status-options="inventoryStatusOptions"
@@ -20,14 +17,9 @@
             :stock-movement-options="stockMovementOptions"
             :warehouse-options="warehouseOptions"
             :material-options="materialOptions"
-            @select-group="handleGroupSelect"
             @select-report-type="handleReportSelect"
             @query="runQuery"
             @reset="resetFilters"
-            @openDesigner="openDesignerForCurrentReport"
-            @manageTemplates="openTemplateManager"
-            @export="openExportModal"
-            @print="openPrintModal"
             @apply-range-preset="applyRangePreset"
             @mark-range-custom="markRangeCustom"
           />
@@ -48,16 +40,37 @@
             <div class="page-toolbar">
               <div>
                 <h3 class="page-title" style="font-size: 18px">报表数据展示区</h3>
-                <p class="page-description">
-                  当前报表：{{ activeReportLabel }} ｜ 数据行数：{{ filteredRows.length }} ｜ 生成时间：{{ formatDateTime(summary.generatedAt) }}
-                </p>
               </div>
-              <a-input
-                v-model:value="tableKeyword"
-                allow-clear
-                placeholder="筛选当前页关键字"
-                style="width: 240px"
-              />
+              <div class="report-table-toolbar__actions">
+                <a-input
+                  v-model:value="tableKeyword"
+                  allow-clear
+                  placeholder="筛选当前页关键字"
+                  class="report-table-toolbar__search"
+                />
+                <a-space wrap>
+                  <a-button v-if="canExportReports" @click="openExportModal">
+                    <DownloadOutlined />
+                    导出
+                  </a-button>
+                  <a-button v-if="canPrintReports" type="primary" @click="openPrintModal">
+                    <PrinterOutlined />
+                    打印
+                  </a-button>
+                  <a-dropdown v-if="canDesignTemplates || canManageTemplates" trigger="click">
+                    <a-button>
+                      <EllipsisOutlined />
+                      更多
+                    </a-button>
+                    <template #overlay>
+                      <a-menu @click="handleReportMoreAction">
+                        <a-menu-item v-if="canDesignTemplates" key="designer">模板设计</a-menu-item>
+                        <a-menu-item v-if="canManageTemplates" key="templates">模板管理</a-menu-item>
+                      </a-menu>
+                    </template>
+                  </a-dropdown>
+                </a-space>
+              </div>
             </div>
 
             <a-table
@@ -84,6 +97,19 @@
                   {{ formatCellValue(column.key, record[column.key]) }}
                 </template>
               </template>
+              <template #summary>
+                <a-table-summary-row v-if="tableSummaryCells.length">
+                  <a-table-summary-cell
+                    v-for="cell in tableSummaryCells"
+                    :key="cell.key"
+                    :index="cell.index"
+                    :align="cell.align"
+                  >
+                    <strong v-if="cell.isLabel">{{ cell.value }}</strong>
+                    <template v-else>{{ cell.value }}</template>
+                  </a-table-summary-cell>
+                </a-table-summary-row>
+              </template>
             </a-table>
           </a-card>
 
@@ -108,8 +134,13 @@
                 </div>
                 <a-space wrap>
                   <a-button @click="loadTemplates">刷新模板</a-button>
-                  <a-button type="primary" @click="openDesignerForCreate">新增模板设计</a-button>
-                  <a-button danger :disabled="selectedTemplateIds.length === 0" @click="removeSelectedTemplates">
+                  <a-button v-if="canDesignTemplates" type="primary" @click="openDesignerForCreate">新增模板设计</a-button>
+                  <a-button
+                    v-if="canManageTemplates"
+                    danger
+                    :disabled="selectedTemplateIds.length === 0"
+                    @click="removeSelectedTemplates"
+                  >
                     批量删除
                   </a-button>
                 </a-space>
@@ -163,13 +194,13 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <a-space wrap>
-                      <a-button type="link" size="small" @click="openDesignerFromTemplate(record.id)">
+                      <a-button v-if="canDesignTemplates" type="link" size="small" @click="openDesignerFromTemplate(record.id)">
                         编辑
                       </a-button>
-                      <a-button type="link" size="small" :disabled="!isSuperAdmin" @click="makeDefault(record.id)">
+                      <a-button v-if="canManageTemplates" type="link" size="small" :disabled="!isSuperAdmin" @click="makeDefault(record.id)">
                         设为默认
                       </a-button>
-                      <a-button danger type="link" size="small" @click="removeTemplate(record.id)">
+                      <a-button v-if="canManageTemplates" danger type="link" size="small" @click="removeTemplate(record.id)">
                         删除
                       </a-button>
                     </a-space>
@@ -190,8 +221,14 @@
                   <a-button :disabled="designerHistory.length === 0" @click="undoDesignerChange">撤销</a-button>
                   <a-button :disabled="designerFuture.length === 0" @click="redoDesignerChange">重做</a-button>
                   <a-button @click="previewDesigner">预览模板</a-button>
-                  <a-button type="primary" @click="saveDesigner">保存模板</a-button>
-                  <a-button :disabled="!designer.templateId || !isSuperAdmin" @click="setDesignerDefault">设为默认</a-button>
+                  <a-button v-if="canManageTemplates || canDesignTemplates" type="primary" @click="saveDesigner">保存模板</a-button>
+                  <a-button
+                    v-if="canManageTemplates"
+                    :disabled="!designer.templateId || !isSuperAdmin"
+                    @click="setDesignerDefault"
+                  >
+                    设为默认
+                  </a-button>
                 </a-space>
               </div>
             </a-card>
@@ -199,9 +236,15 @@
             <a-row :gutter="16">
               <a-col :xs="24" :xl="6">
                 <a-card :bordered="false" class="page-card" title="字段组件区">
+                  <a-input
+                    v-model:value="designerFieldKeyword"
+                    allow-clear
+                    placeholder="搜索字段或组件"
+                    style="margin-bottom: 12px"
+                  />
                   <div class="designer-block-list">
                     <button
-                      v-for="field in designerFields"
+                      v-for="field in designerAvailableFields"
                       :key="field.key"
                       class="designer-chip"
                       type="button"
@@ -258,6 +301,7 @@
                           type="button"
                           draggable="true"
                           :class="['designer-canvas__block', designer.selectedBlockId === block.id ? 'is-active' : '']"
+                          :style="{ color: block.color, opacity: block.hidden ? 0.55 : 1 }"
                           @click.stop="designer.selectedBlockId = block.id"
                           @dragstart="handleBlockDragStart(zone.key, block.id)"
                           @dragend="clearDesignerDragPayload"
@@ -270,6 +314,7 @@
                               </div>
                               <div class="designer-canvas__block-meta">
                                 {{ alignLabel(block.align) }} / {{ block.fontSize }}px
+                                <span v-if="block.hidden"> / 隐藏</span>
                               </div>
                             </div>
                             <a-space size="small" wrap>
@@ -342,6 +387,27 @@
                       <a-form-item label="是否加粗">
                         <a-switch v-model:checked="selectedDesignerBlock.bold" />
                       </a-form-item>
+                      <a-form-item label="是否斜体">
+                        <a-switch v-model:checked="selectedDesignerBlock.italic" />
+                      </a-form-item>
+                      <a-form-item label="隐藏字段">
+                        <a-switch v-model:checked="selectedDesignerBlock.hidden" />
+                      </a-form-item>
+                      <a-form-item label="文字颜色">
+                        <a-input v-model:value="selectedDesignerBlock.color" type="color" />
+                      </a-form-item>
+                      <a-row :gutter="12">
+                        <a-col :span="12">
+                          <a-form-item label="宽度">
+                            <a-input-number v-model:value="selectedDesignerBlock.width" :min="40" :max="1000" style="width: 100%" />
+                          </a-form-item>
+                        </a-col>
+                        <a-col :span="12">
+                          <a-form-item label="高度">
+                            <a-input-number v-model:value="selectedDesignerBlock.height" :min="20" :max="800" style="width: 100%" />
+                          </a-form-item>
+                        </a-col>
+                      </a-row>
                     </a-form>
                   </template>
                 </a-card>
@@ -405,8 +471,16 @@
                 <template v-else-if="column.key === 'reportType'">
                   {{ reportTypeLabel(record.reportType) }}
                 </template>
+                <template v-else-if="column.key === 'ipAddress'">
+                  {{ formatIpAddress(record.ipAddress) }}
+                </template>
                 <template v-else-if="column.key === 'operateTime'">
                   {{ formatDateTime(record.operateTime) }}
+                </template>
+                <template v-else-if="column.key === 'operateResult'">
+                  <a-tag :color="operationResultColor(record.operateResult)">
+                    {{ operationResultLabel(record.operateResult) }}
+                  </a-tag>
                 </template>
                 <template v-else-if="column.key === 'detail'">
                   <a-button type="link" size="small" @click="openLogDetail(record)">
@@ -428,18 +502,24 @@
       @update:open="exportModal.visible = $event"
       @confirm="runExport"
     />
-    <PrintSettingsModal
-      :open="printModal.visible"
-      :state="printModal"
-      :template-options="templateOptions"
-      @update:open="printModal.visible = $event"
-      @confirm="runPrint"
+    <UnifiedPrintDialog
+      :open="unifiedPrintDialog.visible"
+      title="报表打印"
+      module-key="report-center"
+      :load-templates="loadReportPrintTemplates"
+      :build-payload="buildPrintPayload"
+      @update:open="handleUnifiedPrintDialogChange"
     />
   </div>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import {
+  DownloadOutlined,
+  EllipsisOutlined,
+  PrinterOutlined,
+} from "@ant-design/icons-vue";
 import { message, Modal } from "ant-design-vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -455,25 +535,27 @@ import {
   fetchReportLogs,
   fetchReportPreference,
   fetchTemplates,
-  printReport,
+  previewReport,
   queryReport,
   setDefaultTemplate,
   updateTemplate,
 } from "../api/prd";
+import UnifiedPrintDialog from "../components/print/UnifiedPrintDialog.vue";
 import ExportSettingsModal from "../components/report/ExportSettingsModal.vue";
-import PrintSettingsModal from "../components/report/PrintSettingsModal.vue";
 import ReportFilterForm from "../components/report/ReportFilterForm.vue";
 import ReportResultPreview from "../components/report/ReportResultPreview.vue";
+import { reportPermissions } from "../config/reportPermissions";
 import { useAuth } from "../composables/useAuth";
 import {
   formatDate as sharedFormatDate,
   formatDateTime as sharedFormatDateTime,
   parseDateTimeValue as sharedParseDateTimeValue,
 } from "../utils/date";
+import { formatIpAddress, formatLogDetail } from "../utils/logDisplay";
 
 const route = useRoute();
 const router = useRouter();
-const { currentUser, isSuperAdmin } = useAuth();
+const { currentUser, hasPermission, isSuperAdmin } = useAuth();
 
 const reportGroups = [
   {
@@ -765,6 +847,19 @@ function resetQueryFilters() {
   previewResult.value = null;
 }
 
+function clearIrrelevantReportFilters(reportType = form.reportType) {
+  const group = reportGroupMap[reportType] || "finance";
+  if (group === "inventory") {
+    form.documentStatus = undefined;
+    form.invoiceType = undefined;
+    form.temporaryStatus = undefined;
+    return;
+  }
+  form.inventoryStatus = undefined;
+  form.materialCategory = undefined;
+  form.stockMovementType = undefined;
+}
+
 function applySavedFilters(filters = {}) {
   form.warehouse = normalizeSelectionValues(filters.warehouse);
   form.material = normalizeSelectionValues(filters.material);
@@ -775,6 +870,7 @@ function applySavedFilters(filters = {}) {
   form.temporaryStatus = filters.temporaryStatus || undefined;
   form.materialCategory = filters.materialCategory || undefined;
   form.stockMovementType = filters.stockMovementType || undefined;
+  clearIrrelevantReportFilters();
 
   const startDate = String(filters.startDate || "").trim();
   const endDate = String(filters.endDate || "").trim();
@@ -808,12 +904,19 @@ const printModal = reactive({
   paperSize: "A4",
   margin: "normal",
 });
+const unifiedPrintDialog = reactive({
+  visible: false,
+});
 
 const tablePagination = reactive({
   current: 1,
   pageSize: 20,
   showSizeChanger: true,
   pageSizeOptions: ["10", "20", "50", "100"],
+});
+const tableSortState = reactive({
+  field: "",
+  order: "",
 });
 
 const managerPagination = reactive({
@@ -855,6 +958,7 @@ const designer = reactive({
 const designerHistory = ref([]);
 const designerFuture = ref([]);
 const designerDragPayload = ref(null);
+const designerFieldKeyword = ref("");
 
 const currentView = computed(() => {
   if (["/reports/template-manager", "/reports/template-designer"].includes(route.path)) return "templates";
@@ -871,19 +975,6 @@ const activeReportLabel = computed(() => reportTypeLabel(form.reportType));
 const activeTemplateType = computed(
   () => normalizeReportType(route.query.reportType) || templateFilters.reportType || form.reportType
 );
-const queryGroupOptions = computed(() =>
-  queryReportGroups.value.map((group) => ({
-    label: group.label,
-    value: group.key,
-  }))
-);
-const currentGroupLabel = computed(
-  () =>
-    queryReportGroups.value.find((group) => group.key === currentGroup.value)?.label ||
-    reportGroups.find((group) => group.key === currentGroup.value)?.label ||
-    queryMenuTitle.value ||
-    "报表分类"
-);
 const currentQueryReportOptions = computed(
   () =>
     queryReportGroups.value.find((group) => group.key === currentGroup.value)?.children ||
@@ -899,10 +990,56 @@ const queryReportGroups = computed(() => {
   }
   return reportGroups;
 });
-const queryMenuTitle = computed(() => {
-  if (route.path === "/reports/financial") return "财务类报表";
-  if (route.path === "/reports/inventory") return "库存类报表";
-  return "报表分类导航";
+
+const canQueryReports = computed(() =>
+  hasAnyPermission([reportPermissions.query, reportPermissions.manage])
+);
+const canExportReports = computed(() =>
+  hasAnyPermission([reportPermissions.export, reportPermissions.manage])
+);
+const canPrintReports = computed(() =>
+  hasAnyPermission([reportPermissions.print, reportPermissions.manage])
+);
+const canDesignTemplates = computed(() =>
+  hasAnyPermission([
+    reportPermissions.templateDesign,
+    reportPermissions.templateManage,
+    reportPermissions.manage,
+  ])
+);
+const canManageTemplates = computed(() =>
+  hasAnyPermission([reportPermissions.templateManage, reportPermissions.manage])
+);
+const canViewReportLogs = computed(() =>
+  hasAnyPermission([reportPermissions.logView, reportPermissions.manage])
+);
+
+const reportColumnDesignerFields = computed(() => {
+  const sourceColumns = rows.value.columns?.length
+    ? rows.value.columns
+    : Object.entries(columnLabelMap).map(([key, label]) => ({ key, label }));
+  const seen = new Set();
+  return sourceColumns
+    .filter((column) => column?.key && !seen.has(column.key) && seen.add(column.key))
+    .map((column) => ({
+      key: `field:${column.key}`,
+      fieldKey: column.key,
+      label: displayColumnLabel(column),
+      group: "报表字段",
+    }));
+});
+
+const designerAvailableFields = computed(() => {
+  const layoutFields = [
+    { key: "logo", label: "Logo/图片", group: "版式元素" },
+    { key: "pageNumber", label: "页码", group: "版式元素" },
+    { key: "customText", label: "自定义文本", group: "版式元素" },
+  ];
+  const keyword = String(designerFieldKeyword.value || "").trim().toLowerCase();
+  return [...designerFields, ...reportColumnDesignerFields.value, ...layoutFields].filter((field) => {
+    if (!keyword) return true;
+    return `${field.label} ${field.key} ${field.group}`.toLowerCase().includes(keyword);
+  });
 });
 
 const filteredRows = computed(() => {
@@ -913,10 +1050,26 @@ const filteredRows = computed(() => {
   );
 });
 
+const sortedRows = computed(() => {
+  if (!tableSortState.field || !tableSortState.order) return filteredRows.value;
+  const direction = tableSortState.order === "descend" ? -1 : 1;
+  return [...filteredRows.value].sort((left, right) =>
+    compareReportValues(left[tableSortState.field], right[tableSortState.field], tableSortState.field) * direction
+  );
+});
+
 const tableDataSource = computed(() =>
-  filteredRows.value.map((item, index) => ({
+  sortedRows.value.map((item, index) => ({
     ...item,
-    __rowKey: item.id || item.orderNo || item.relatedOrderId || `${form.reportType}-${index}`,
+    __rowKey:
+      item.id ||
+      item.orderNo ||
+      item.relatedOrderId ||
+      item.materialCode ||
+      item.code ||
+      item.month ||
+      item.name ||
+      `${form.reportType}-${index}`,
   }))
 );
 
@@ -927,6 +1080,8 @@ const tableColumns = computed(() => {
     key: column.key,
     ellipsis: true,
     align: isNumericColumn(column.key) ? "right" : "left",
+    sorter: (a, b) => compareReportValues(a[column.key], b[column.key], column.key),
+    sortOrder: tableSortState.field === column.key ? tableSortState.order : null,
   }));
   if (filteredRows.value.some((item) => Boolean(drillTarget(item)))) {
     columns.push({
@@ -937,6 +1092,34 @@ const tableColumns = computed(() => {
     });
   }
   return columns;
+});
+
+const tableSummaryCells = computed(() => {
+  const columns = tableColumns.value;
+  if (!filteredRows.value.length || !columns.length) return [];
+  const hasNumericColumn = columns.some((column) => column.key !== "reportActions" && isNumericColumn(column.key));
+  if (!hasNumericColumn) return [];
+  return columns.map((column, index) => {
+    if (column.key === "reportActions") {
+      return { key: column.key, index, align: "left", value: "" };
+    }
+    if (index === 0) {
+      return { key: column.key, index, align: "left", value: "合计", isLabel: true };
+    }
+    if (!isNumericColumn(column.key)) {
+      return { key: column.key, index, align: column.align || "left", value: "" };
+    }
+    const total = filteredRows.value.reduce((sum, item) => {
+      const value = Number(item[column.key]);
+      return Number.isFinite(value) ? sum + value : sum;
+    }, 0);
+    return {
+      key: column.key,
+      index,
+      align: "right",
+      value: formatNumber(Number(total.toFixed(2))),
+    };
+  });
 });
 
 const tablePaginationConfig = computed(() => ({
@@ -1023,6 +1206,8 @@ const logColumns = [
   { title: "操作类型", key: "action", width: 120 },
   { title: "报表类型", key: "reportType", width: 180 },
   { title: "操作人", dataIndex: "operateUser", key: "operateUser", width: 120 },
+  { title: "IP 地址", dataIndex: "ipAddress", key: "ipAddress", width: 140 },
+  { title: "结果", key: "operateResult", width: 100 },
   { title: "操作时间", key: "operateTime", width: 180 },
   { title: "详情", key: "detail", width: 120 },
 ];
@@ -1151,6 +1336,20 @@ function isNumericColumn(key) {
   return /(qty|amount|price|count|quantity|stock)/i.test(String(key || ""));
 }
 
+function compareReportValues(left, right, key) {
+  if (isNumericColumn(key)) {
+    const leftNumber = Number(left);
+    const rightNumber = Number(right);
+    if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber)) {
+      return leftNumber - rightNumber;
+    }
+  }
+  return String(left ?? "").localeCompare(String(right ?? ""), "zh-CN", {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
 function normalizeOrderType(value) {
   return String(value || "")
     .trim()
@@ -1245,6 +1444,10 @@ function formatNumber(value) {
     : number.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function hasAnyPermission(codes) {
+  return codes.some((code) => hasPermission(code));
+}
+
 function handlePermissionDenied(err, resetFn) {
   if (!isPermissionDenied(err)) return false;
   permissionHint.value = permissionDeniedMessage(err);
@@ -1253,25 +1456,30 @@ function handlePermissionDenied(err, resetFn) {
   return true;
 }
 
+function buildReportFilters() {
+  const group = reportGroupMap[form.reportType] || "finance";
+  return {
+    startDate: dateRange.start,
+    endDate: dateRange.end,
+    warehouse: [...form.warehouse],
+    material: [...form.material],
+    userId: form.userId,
+    documentStatus: group === "finance" ? form.documentStatus : undefined,
+    inventoryStatus: group === "inventory" ? form.inventoryStatus : undefined,
+    invoiceType: group === "finance" ? form.invoiceType : undefined,
+    temporaryStatus: group === "finance" ? form.temporaryStatus : undefined,
+    materialCategory: group === "inventory" ? form.materialCategory : undefined,
+    stockMovementType: group === "inventory" ? form.stockMovementType : undefined,
+  };
+}
+
 function buildPayload() {
   return {
     reportType: form.reportType,
     userId: currentUser.value?.id || 0,
     operator: currentUser.value?.username || "admin",
     templateId: form.templateId || printModal.templateId || null,
-    filters: {
-      startDate: dateRange.start,
-      endDate: dateRange.end,
-      warehouse: [...form.warehouse],
-      material: [...form.material],
-      userId: form.userId,
-      documentStatus: form.documentStatus,
-      inventoryStatus: form.inventoryStatus,
-      invoiceType: form.invoiceType,
-      temporaryStatus: form.temporaryStatus,
-      materialCategory: form.materialCategory,
-      stockMovementType: form.stockMovementType,
-    },
+    filters: buildReportFilters(),
   };
 }
 
@@ -1280,19 +1488,7 @@ function buildDesignerPreviewPayload() {
     reportType: activeTemplateType.value,
     userId: currentUser.value?.id || 0,
     operator: currentUser.value?.username || "admin",
-    filters: {
-      startDate: dateRange.start,
-      endDate: dateRange.end,
-      warehouse: [...form.warehouse],
-      material: [...form.material],
-      userId: form.userId,
-      documentStatus: form.documentStatus,
-      inventoryStatus: form.inventoryStatus,
-      invoiceType: form.invoiceType,
-      temporaryStatus: form.temporaryStatus,
-      materialCategory: form.materialCategory,
-      stockMovementType: form.stockMovementType,
-    },
+    filters: buildReportFilters(),
     orientation: printModal.orientation,
     paperSize: printModal.paperSize,
     margin: printModal.margin,
@@ -1360,21 +1556,12 @@ function resolveRouteReportType() {
   );
 }
 
-function handleGroupSelect(key) {
-  const targetGroup =
-    queryReportGroups.value.find((group) => group.key === key) ||
-    reportGroups.find((group) => group.key === key);
-  const nextType = targetGroup?.children?.[0]?.value;
-  if (!nextType) return;
-  handleReportSelect(nextType);
-}
-
 function handleReportSelect(key) {
   const nextType = normalizeReportType(key);
   if (!nextType) return;
   form.reportType = nextType;
+  clearIrrelevantReportFilters(nextType);
   const nextGroup = reportGroupMap[nextType];
-  openGroups.value = [nextGroup];
   previewResult.value = null;
   tableKeyword.value = "";
   router.push({
@@ -1383,9 +1570,30 @@ function handleReportSelect(key) {
   });
 }
 
-function handleTableChange(pagination) {
+function handleReportMoreAction({ key }) {
+  if (key === "designer") {
+    if (!canDesignTemplates.value) {
+      message.warning("当前账号无模板设计权限");
+      return;
+    }
+    openDesignerForCurrentReport();
+    return;
+  }
+  if (key === "templates") {
+    if (!canManageTemplates.value) {
+      message.warning("当前账号无模板管理权限");
+      return;
+    }
+    openTemplateManager();
+  }
+}
+
+function handleTableChange(pagination, _filters, sorter) {
   tablePagination.current = pagination.current;
   tablePagination.pageSize = pagination.pageSize;
+  const activeSorter = Array.isArray(sorter) ? sorter[0] : sorter;
+  tableSortState.field = activeSorter?.field || activeSorter?.columnKey || "";
+  tableSortState.order = activeSorter?.order || "";
 }
 
 function handleManagerTableChange(pagination) {
@@ -1398,17 +1606,81 @@ function handleLogTableChange(pagination) {
   logPagination.pageSize = pagination.pageSize;
 }
 
+function responseFileName(response, fallback) {
+  const disposition = response?.headers?.["content-disposition"] || "";
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match) return decodeURIComponent(utf8Match[1]);
+  const plainMatch = disposition.match(/filename="?([^";]+)"?/i);
+  return plainMatch ? decodeURIComponent(plainMatch[1]) : fallback;
+}
+
+function downloadBlobResponse(response, fallbackName) {
+  const blob = response.data instanceof Blob ? response.data : new Blob([response.data]);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = responseFileName(response, fallbackName);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function currentPageReportRowKeys() {
+  const start = (tablePagination.current - 1) * tablePagination.pageSize;
+  return sortedRows.value
+    .slice(start, start + tablePagination.pageSize)
+    .map((item, index) =>
+      String(
+        item.id ||
+        item.orderNo ||
+        item.relatedOrderId ||
+        item.materialCode ||
+        item.code ||
+        item.month ||
+        item.name ||
+        `${form.reportType}-${start + index}`
+      )
+    );
+}
+
+function buildExportPayload() {
+  const payload = {
+    ...buildPayload(),
+    format: exportModal.format,
+    scope: exportModal.scope,
+    tableKeyword: tableKeyword.value,
+    page: tablePagination.current,
+    pageSize: tablePagination.pageSize,
+  };
+  if (exportModal.scope === "current" || exportModal.scope === "currentPage") {
+    const rowKeys = currentPageReportRowKeys();
+    if (!rowKeys.length) throw new Error("当前页暂无可导出的报表数据");
+    payload.rowKeys = rowKeys;
+  }
+  return payload;
+}
+
 function openExportModal() {
+  if (!canExportReports.value) {
+    message.warning("当前账号无报表导出权限");
+    return;
+  }
   exportModal.visible = true;
 }
 
 function openPrintModal() {
+  if (!canPrintReports.value) {
+    message.warning("当前账号无报表打印权限");
+    return;
+  }
   syncCurrentTemplateSelection();
   printModal.templateId = form.templateId;
-  printModal.visible = true;
+  unifiedPrintDialog.visible = true;
 }
 
 function openTemplateManager() {
+  if (!canManageTemplates.value) return;
   router.push({
     path: "/reports/template-manager",
     query: { reportType: form.reportType },
@@ -1416,6 +1688,7 @@ function openTemplateManager() {
 }
 
 function openDesignerForCurrentReport() {
+  if (!canDesignTemplates.value) return;
   router.push({
     path: "/reports/template-designer",
     query: { reportType: form.reportType },
@@ -1423,6 +1696,7 @@ function openDesignerForCurrentReport() {
 }
 
 function openDesignerForCreate() {
+  if (!canDesignTemplates.value) return;
   router.push({
     path: "/reports/template-designer",
     query: { reportType: activeTemplateType.value || form.reportType },
@@ -1430,6 +1704,7 @@ function openDesignerForCreate() {
 }
 
 function openDesignerFromTemplate(id) {
+  if (!canDesignTemplates.value) return;
   const template = templates.value.find((item) => String(item.id) === String(id));
   router.push({
     path: "/reports/template-designer",
@@ -1492,6 +1767,11 @@ async function loadFilterOptions() {
 async function runQuery() {
   error.value = "";
   permissionHint.value = "";
+  if (!canQueryReports.value) {
+    permissionHint.value = "当前账号无报表查询权限";
+    clearReportDataState();
+    return;
+  }
   loading.table = true;
   try {
     const data = await queryReport(buildPayload());
@@ -1508,58 +1788,54 @@ async function runQuery() {
 
 async function runExport() {
   error.value = "";
+  if (!canExportReports.value) {
+    error.value = "当前账号无报表导出权限";
+    return;
+  }
   try {
-    const data = await exportReport({
-      ...buildPayload(),
-      format: exportModal.format,
-      scope: exportModal.scope,
-    });
+    const response = await exportReport(buildExportPayload());
+    const fallbackName = `${form.reportType}_${dateRange.start}_${dateRange.end}.${exportModal.format === "pdf" ? "pdf" : "xlsx"}`;
+    const fileName = responseFileName(response, fallbackName);
+    downloadBlobResponse(response, fallbackName);
     exportModal.visible = false;
     previewResult.value = buildResultCard({
-      title: "导出任务已生成",
-      description: "系统已根据当前筛选条件生成导出任务。",
+      title: "导出文件已生成",
+      description: "系统已根据当前筛选条件生成并下载报表文件。",
       items: [
-        { label: "报表类型", value: reportTypeLabel(data.reportType) },
-        { label: "导出格式", value: String(data.format || "").toUpperCase() || "-" },
-        { label: "文件名", value: data.fileName || "-" },
+        { label: "报表类型", value: reportTypeLabel(form.reportType) },
+        { label: "导出格式", value: String(exportModal.format || "").toUpperCase() || "-" },
+        { label: "文件名", value: fileName || "-" },
       ],
     });
-    message.success("导出请求已生成");
+    message.success("导出文件已下载");
   } catch (err) {
     error.value = pageErrorMessage(err);
   }
 }
 
-async function runPrint() {
-  error.value = "";
-  try {
-    const data = await printReport({
-      ...buildPayload(),
-      templateId: printModal.templateId || null,
-      orientation: printModal.orientation,
-      paperSize: printModal.paperSize,
-      margin: printModal.margin,
-    });
-    printModal.visible = false;
-    previewResult.value = buildResultCard({
-      title: "打印预览已生成",
-      description: "当前报表已按模板配置生成打印预览。",
-      statusText: "可预览",
-      preview: data.preview,
-      items: [
-        { label: "报表类型", value: reportTypeLabel(data.reportType) },
-        { label: "模板名称", value: data.template?.templateName || "系统默认模板" },
-      ],
-    });
-    message.success("打印预览已生成");
-  } catch (err) {
-    error.value = pageErrorMessage(err);
+function buildPrintPayload() {
+  return buildPayload();
+}
+
+async function loadReportPrintTemplates() {
+  if (!templates.value.length) {
+    await loadTemplates();
   }
+  return templates.value.filter((item) => getTemplateType(item) === form.reportType);
+}
+
+function handleUnifiedPrintDialogChange(open) {
+  unifiedPrintDialog.visible = open;
 }
 
 async function loadLogs() {
   error.value = "";
   permissionHint.value = "";
+  if (!canViewReportLogs.value) {
+    permissionHint.value = "当前账号无报表日志查看权限";
+    clearLogState();
+    return;
+  }
   loading.logs = true;
   try {
     const [startTime, endTime] = Array.isArray(logFilters.timeRange) ? logFilters.timeRange : [];
@@ -1591,6 +1867,11 @@ function resetLogFilters() {
 async function loadTemplates() {
   error.value = "";
   permissionHint.value = "";
+  if (!canDesignTemplates.value && !canManageTemplates.value && !canPrintReports.value) {
+    permissionHint.value = "当前账号无报表模板访问权限";
+    clearTemplateState();
+    return;
+  }
   loading.templates = true;
   try {
     templates.value = await fetchTemplates("report-center");
@@ -1626,6 +1907,10 @@ function syncCurrentTemplateSelection() {
 
 async function makeDefault(id) {
   error.value = "";
+  if (!canManageTemplates.value) {
+    message.warning("当前账号无模板管理权限");
+    return;
+  }
   if (!isSuperAdmin.value) {
     message.warning("仅管理员可设置默认模板");
     return;
@@ -1643,6 +1928,10 @@ async function makeDefault(id) {
 }
 
 function removeTemplate(id) {
+  if (!canManageTemplates.value) {
+    message.warning("当前账号无模板管理权限");
+    return;
+  }
   Modal.confirm({
     title: "确认删除该模板？",
     content: "删除后不可恢复，请确认是否继续。",
@@ -1666,6 +1955,10 @@ function removeTemplate(id) {
 }
 
 function removeSelectedTemplates() {
+  if (!canManageTemplates.value) {
+    message.warning("当前账号无模板管理权限");
+    return;
+  }
   if (!selectedTemplateIds.value.length) {
     message.warning("请先选择需要删除的模板");
     return;
@@ -1693,18 +1986,27 @@ function createBlock(field) {
   return {
     id: `${field.key}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
     key: field.key,
+    fieldKey: field.fieldKey || (String(field.key || "").startsWith("field:") ? String(field.key).slice(6) : ""),
     label: field.label,
     group: field.group,
     content: defaultBlockContent(field),
     align: "left",
     fontSize: field.key === "title" ? 18 : 14,
     bold: field.key === "title",
+    italic: false,
+    hidden: false,
+    color: "#111827",
+    width: 160,
+    height: 32,
   };
 }
 
 function defaultBlockContent(field) {
   if (field.key === "title") return reportTypeLabel(activeTemplateType.value);
   if (field.key === "dateRange") return `${dateRange.start} 至 ${dateRange.end}`;
+  if (field.key === "logo") return "Logo / 图片占位";
+  if (field.key === "pageNumber") return "第 1 页 / 共 1 页";
+  if (field.key === "customText") return field.label || "自定义文本";
   return "";
 }
 
@@ -1712,12 +2014,18 @@ function cloneBlock(block) {
   return {
     id: `${block.key || "block"}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
     key: block.key || "custom",
+    fieldKey: block.fieldKey || (String(block.key || "").startsWith("field:") ? String(block.key).slice(6) : ""),
     label: block.label || "字段",
     group: block.group || "自定义",
     content: block.content || "",
     align: block.align || "left",
     fontSize: Number(block.fontSize || 14),
     bold: Boolean(block.bold),
+    italic: Boolean(block.italic),
+    hidden: Boolean(block.hidden),
+    color: block.color || "#111827",
+    width: Number(block.width || 160),
+    height: Number(block.height || 32),
   };
 }
 
@@ -1729,6 +2037,9 @@ function normalizeBlocks(blocks, fallbackField) {
 }
 
 function defaultDesignerZoneForField(field) {
+  if (field.group === "报表字段") return "table";
+  if (field.key === "logo") return "header";
+  if (field.key === "pageNumber") return "footer";
   if (field.group.includes("基础")) return "header";
   if (field.group.includes("备注")) return "footer";
   if (["summary", "operator"].includes(field.key)) return "summary";
@@ -1796,12 +2107,18 @@ function designerContent() {
     layout: designerZones.reduce((result, zone) => {
       result[zone.key] = (designer.layout[zone.key] || []).map((item) => ({
         key: item.key,
+        fieldKey: item.fieldKey,
         label: item.label,
         group: item.group,
         content: item.content,
         align: item.align,
         fontSize: item.fontSize,
         bold: item.bold,
+        italic: item.italic,
+        hidden: item.hidden,
+        color: item.color,
+        width: item.width,
+        height: item.height,
       }));
       return result;
     }, {}),
@@ -1842,7 +2159,7 @@ function removeDesignerBlock(zoneKey, blockId) {
 async function previewDesigner() {
   error.value = "";
   try {
-    const data = await printReport(buildDesignerPreviewPayload());
+    const data = await previewReport(buildDesignerPreviewPayload());
     previewResult.value = buildResultCard({
       title: "模板预览已生成",
       description: "当前模板配置已通过后端预览接口生成打印效果。",
@@ -1862,6 +2179,10 @@ async function previewDesigner() {
 
 async function saveDesigner() {
   error.value = "";
+  if (!canManageTemplates.value && !canDesignTemplates.value) {
+    message.warning("当前账号无模板保存权限");
+    return;
+  }
   const templateName = String(designer.templateName || "").trim();
   if (!templateName) {
     message.warning("请输入模板名称");
@@ -1906,6 +2227,10 @@ async function saveDesigner() {
 }
 
 async function setDesignerDefault() {
+  if (!canManageTemplates.value) {
+    message.warning("当前账号无模板管理权限");
+    return;
+  }
   if (!designer.templateId) {
     await saveDesigner();
     if (!designer.templateId) return;
@@ -1949,6 +2274,22 @@ function logActionColor(value) {
   }[value] || "default";
 }
 
+function operationResultLabel(value) {
+  return {
+    success: "成功",
+    failed: "失败",
+    error: "异常",
+  }[value] || value || "成功";
+}
+
+function operationResultColor(value) {
+  return {
+    success: "green",
+    failed: "red",
+    error: "orange",
+  }[value] || "default";
+}
+
 function drillTarget(record) {
   const orderNo = record.orderNo || record.relatedOrderId;
   const orderType = normalizeOrderType(record.orderType || record.relatedOrderType || record.source);
@@ -1980,10 +2321,12 @@ function openLogDetail(record) {
       { label: "操作类型", value: logActionLabel(record.action) },
       { label: "报表类型", value: reportTypeLabel(record.reportType) },
       { label: "操作人", value: record.operateUser || "-" },
+      { label: "IP 地址", value: formatIpAddress(record.ipAddress) },
+      { label: "操作结果", value: operationResultLabel(record.operateResult) },
       { label: "操作时间", value: formatDateTime(record.operateTime) },
       {
         label: "明细",
-        value: typeof record.detail === "string" ? record.detail : JSON.stringify(record.detail || {}, null, 2),
+        value: formatLogDetail(record.detail),
       },
     ],
   });
@@ -2033,7 +2376,7 @@ async function syncPageByRoute() {
   if (reportType && form.reportType !== reportType) {
     form.reportType = reportType;
   }
-  openGroups.value = [reportGroupMap[form.reportType] || "finance"];
+  clearIrrelevantReportFilters();
 
   if (currentView.value === "query") {
     await loadFilterOptions();
@@ -2085,6 +2428,7 @@ watch(
 watch(
   () => form.reportType,
   () => {
+    clearIrrelevantReportFilters();
     syncCurrentTemplateSelection();
     if (currentView.value === "templates" && templateMode.value === "designer" && !route.query.templateId) {
       resetDesigner(activeTemplateType.value);

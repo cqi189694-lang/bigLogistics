@@ -35,6 +35,18 @@ export default function defineEnterpriseArchive(sequelize) {
     type: DataTypes.STRING(20),
     allowNull: false,
   },
+  org_code: {
+    type: DataTypes.STRING(18),
+    allowNull: true,
+  },
+  legal_person: {
+    type: DataTypes.STRING(20),
+    allowNull: true,
+  },
+  tax_code: {
+    type: DataTypes.STRING(20),
+    allowNull: true,
+  },
   contact_person: {
     type: DataTypes.STRING(50),
     allowNull: true,
@@ -43,8 +55,16 @@ export default function defineEnterpriseArchive(sequelize) {
     type: DataTypes.STRING(20),
     allowNull: true,
   },
+  contact_address: {
+    type: DataTypes.STRING(100),
+    allowNull: true,
+  },
   address: {
     type: DataTypes.STRING(255),
+    allowNull: true,
+  },
+  bank_info: {
+    type: DataTypes.STRING(80),
     allowNull: true,
   },
   supply_scope: {

@@ -92,6 +92,7 @@ CREATE TABLE `t_sys_user` (
   `real_name` VARCHAR(20) NOT NULL,
   `phone` VARCHAR(11),
   `email` VARCHAR(50),
+  `avatar_url` LONGTEXT,
   `org_id` BIGINT NOT NULL,
   `status` TINYINT NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
@@ -169,9 +170,14 @@ CREATE TABLE `t_enterprise_archive` (
   `enterprise_code` VARCHAR(20) NOT NULL,
   `enterprise_name` VARCHAR(100) NOT NULL,
   `enterprise_type` VARCHAR(20) NOT NULL,
+  `org_code` VARCHAR(18),
+  `legal_person` VARCHAR(20),
+  `tax_code` VARCHAR(20),
   `contact_person` VARCHAR(50),
   `contact_phone` VARCHAR(20),
+  `contact_address` VARCHAR(100),
   `address` VARCHAR(255),
+  `bank_info` VARCHAR(80),
   `supply_scope` TEXT,
   `status` TINYINT NOT NULL DEFAULT 1,
   `remark` VARCHAR(255),
@@ -207,9 +213,13 @@ CREATE TABLE `t_material_archive` (
   `material_name` VARCHAR(100) NOT NULL,
   `specification` VARCHAR(100),
   `unit` VARCHAR(20),
+  `package_unit` VARCHAR(20),
+  `package_description` VARCHAR(255),
+  `brand` VARCHAR(50),
   `category_id` BIGINT,
   `reference_price` DECIMAL(14,2),
   `manufacturer_code` VARCHAR(20),
+  `supplier_code` VARCHAR(20),
   `status` TINYINT NOT NULL DEFAULT 1,
   `remark` VARCHAR(255),
   PRIMARY KEY (`id`),
@@ -319,9 +329,9 @@ CREATE TABLE `t_document_number_rule` (
   `rule_name` VARCHAR(50) NOT NULL,
   `prefix` VARCHAR(20),
   `suffix` VARCHAR(20),
-  `serial_length` INT NOT NULL,
-  `start_serial_no` BIGINT NOT NULL,
-  `current_serial_no` BIGINT NOT NULL,
+  `serial_length` INT NOT NULL DEFAULT 6,
+  `start_serial_no` BIGINT NOT NULL DEFAULT 1,
+  `current_serial_no` BIGINT NOT NULL DEFAULT 1,
   `status` TINYINT NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_document_number_rule_bill_type` (`bill_type`),
@@ -947,6 +957,25 @@ CREATE TABLE `t_stock_warning_record` (
   KEY `idx_stock_warning_record_warning_time` (`warning_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `t_system_notification` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `recipient_user_id` BIGINT,
+  `recipient_code` VARCHAR(50),
+  `notify_channel` VARCHAR(20) NOT NULL DEFAULT 'system',
+  `notify_title` VARCHAR(100) NOT NULL,
+  `notify_content` VARCHAR(500) NOT NULL,
+  `target_type` VARCHAR(50),
+  `target_id` BIGINT,
+  `notify_status` VARCHAR(20) NOT NULL DEFAULT 'unread',
+  `delivery_status` VARCHAR(20) NOT NULL DEFAULT 'delivered',
+  `create_time` DATETIME NOT NULL,
+  `read_time` DATETIME,
+  `delete_flag` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_system_notification_recipient_status` (`recipient_user_id`, `notify_status`),
+  KEY `idx_system_notification_target` (`target_type`, `target_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `t_warehouse_check_report` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `check_scope` VARCHAR(50),
@@ -1109,6 +1138,7 @@ ALTER TABLE `t_inventory_change_log` ADD CONSTRAINT `fk_inventory_change_log_mat
 ALTER TABLE `t_stock_warning_config` ADD CONSTRAINT `fk_stock_warning_config_material_code` FOREIGN KEY (`material_code`) REFERENCES `t_material_archive` (`material_code`) ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE `t_stock_warning_config` ADD CONSTRAINT `fk_stock_warning_config_warehouse_code` FOREIGN KEY (`warehouse_code`) REFERENCES `t_first_warehouse_archive` (`warehouse_code`) ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE `t_stock_warning_record` ADD CONSTRAINT `fk_stock_warning_record_config_id` FOREIGN KEY (`config_id`) REFERENCES `t_stock_warning_config` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT;
+ALTER TABLE `t_system_notification` ADD CONSTRAINT `fk_system_notification_recipient_user_id` FOREIGN KEY (`recipient_user_id`) REFERENCES `t_sys_user` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE `t_report_query_preference` ADD CONSTRAINT `fk_report_query_preference_user_id` FOREIGN KEY (`user_id`) REFERENCES `t_sys_user` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT;
 
 SET FOREIGN_KEY_CHECKS = 1;
