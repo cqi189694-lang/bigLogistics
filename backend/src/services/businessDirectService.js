@@ -503,6 +503,94 @@ const DATA_QUALITY_CHECKS = [
   ["overflowOrder", FirstWarehouseOverplusMain, FirstWarehouseOverplusDetail, "overflow_id", "overflow_status", "overflow_no", "overflow_date", "warehouse_code"],
 ];
 
+const MONTHLY_BUSINESS_REPORT_SPECS = [
+  {
+    moduleKey: "stockIn",
+    label: "入库",
+    model: FirstWarehouseInbound,
+    detailModel: FirstWarehouseInboundDetail,
+    idField: "inbound_id",
+    statusField: "inbound_status",
+    dateField: "inbound_time",
+    quantityField: "inbound_quantity",
+    amountField: "amount",
+  },
+  {
+    moduleKey: "stockOut",
+    label: "出库",
+    model: FirstWarehouseOutbound,
+    detailModel: FirstWarehouseOutboundDetail,
+    idField: "outbound_id",
+    statusField: "outbound_status",
+    dateField: "outbound_time",
+    quantityField: "outbound_quantity",
+    amountField: "amount",
+  },
+  {
+    moduleKey: "returnOrder",
+    label: "退货",
+    model: FirstWarehouseReturnMain,
+    detailModel: FirstWarehouseReturnDetail,
+    idField: "return_id",
+    statusField: "return_status",
+    dateField: "return_date",
+    quantityField: "return_quantity",
+    amountField: "return_amount",
+  },
+  {
+    moduleKey: "lossOrder",
+    label: "报损",
+    model: FirstWarehouseLossMain,
+    detailModel: FirstWarehouseLossDetail,
+    idField: "loss_id",
+    statusField: "loss_status",
+    dateField: "loss_date",
+    quantityField: "loss_quantity",
+    amountField: "loss_amount",
+  },
+  {
+    moduleKey: "overflowOrder",
+    label: "报溢",
+    model: FirstWarehouseOverplusMain,
+    detailModel: FirstWarehouseOverplusDetail,
+    idField: "overflow_id",
+    statusField: "overflow_status",
+    dateField: "overflow_date",
+    quantityField: "overflow_quantity",
+    amountField: "overflow_amount",
+  },
+];
+
+const MONTHLY_INVENTORY_MOVEMENT_SPECS = [
+  { model: FirstWarehouseInbound, detailModel: FirstWarehouseInboundDetail, idField: "inbound_id", statusField: "inbound_status", dateField: "inbound_time", quantityField: "inbound_quantity", sign: 1 },
+  { model: FirstWarehouseOutbound, detailModel: FirstWarehouseOutboundDetail, idField: "outbound_id", statusField: "outbound_status", dateField: "outbound_time", quantityField: "outbound_quantity", sign: -1 },
+  { model: FirstWarehouseReturnMain, detailModel: FirstWarehouseReturnDetail, idField: "return_id", statusField: "return_status", dateField: "return_date", quantityField: "return_quantity", sign: -1 },
+  { model: FirstWarehouseLossMain, detailModel: FirstWarehouseLossDetail, idField: "loss_id", statusField: "loss_status", dateField: "loss_date", quantityField: "loss_quantity", sign: -1 },
+  { model: FirstWarehouseOverplusMain, detailModel: FirstWarehouseOverplusDetail, idField: "overflow_id", statusField: "overflow_status", dateField: "overflow_date", quantityField: "overflow_quantity", sign: 1 },
+  { model: FirstWarehouseCheckMain, detailModel: FirstWarehouseCheckDetail, idField: "check_id", statusField: "check_status", dateField: "check_date", quantityField: "diff_quantity", sign: 1 },
+];
+
+const MODULE_REPORT_LABELS = {
+  purchase: "采购",
+  requisition: "请领",
+  stockIn: "入库",
+  stockOut: "出库",
+  stockCheck: "盘点",
+  returnOrder: "退货",
+  lossOrder: "报损",
+  overflowOrder: "报溢",
+  warningConfig: "库存预警配置",
+};
+
+const MONTHLY_ACTION_LABELS = {
+  preClose: "预月结",
+  cancelPreClose: "取消预月结",
+  close: "正式月结",
+  reverse: "反月结",
+  seal: "暂封",
+  unseal: "解除暂封",
+};
+
 function normalizeApprovalRows(approvals = [], createTime) {
   return approvals.flatMap((approval) => {
     const fallbackCreateTime = approval.createTime
@@ -708,6 +796,53 @@ function rowMatchesWarehouse(row, warehouseCode, warehouseField = "") {
   return String(row[warehouseField] || "") === warehouseCode;
 }
 
+function isCompletedStatus(status) {
+  const text = String(status || "").trim();
+  return COMPLETED_STATUSES.has(text.toLowerCase()) || COMPLETED_STATUSES.has(text);
+}
+
+function monthEndExclusive(month = "") {
+  const token = monthToken(month);
+  const [year, monthNo] = token.split("-").map((part) => Number(part));
+  return new Date(Date.UTC(year, monthNo, 1));
+}
+
+function rowOnOrBeforeMonthEnd(row, month, dateField = "create_time") {
+  if (!month) return true;
+  const value = row[dateField] || row.create_time;
+  if (!value) return true;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return true;
+  return date < monthEndExclusive(month);
+}
+
+function addStockQuantity(stockMap, materialCode, quantity) {
+  const code = String(materialCode || "").trim();
+  if (!code) return;
+  stockMap.set(code, round2((stockMap.get(code) || 0) + Number(quantity || 0)));
+}
+
+function reportCell(value) {
+  if (value === null || value === undefined || value === "") return "-";
+  return String(value);
+}
+
+function escapeHtml(value) {
+  return reportCell(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function htmlTable(columns, rows) {
+  const head = columns.map((column) => `<th>${escapeHtml(column.label)}</th>`).join("");
+  const body = (rows.length ? rows : [{}]).map((row) =>
+    `<tr>${columns.map((column) => `<td>${escapeHtml(rows.length ? row[column.key] : "-")}</td>`).join("")}</tr>`
+  ).join("");
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
 async function getMonthlyRows(warehouseCode, month = "") {
   const where = { warehouse_code: warehouseCode };
   if (month) {
@@ -895,11 +1030,12 @@ async function sumDetailQuantity(mainModel, detailModel, idField, mainWhere, mat
   return details.reduce((sum, row) => sum + Number(row[quantityField] || 0), 0);
 }
 
-async function getCurrentStockQty(materialCode, warehouseCode) {
+export async function getCurrentStockQty(materialCode, warehouseCode) {
   const openings = await InventoryOpening.findAll({
     where: {
       material_code: materialCode,
       warehouse_code: warehouseCode,
+      audit_status: { [Op.in]: Array.from(COMPLETED_STATUSES) },
       delete_flag: 0,
     },
   });
@@ -958,6 +1094,33 @@ async function getCurrentStockQty(materialCode, warehouseCode) {
   ]);
 
   return round2(openingQty + inboundQty - outboundQty - returnQty - lossQty + overflowQty + stockCheckDiffQty);
+}
+
+export async function listWarehouseStockMaterialsDirect(warehouseCode) {
+  const normalizedWarehouseCode = normalizeText(warehouseCode, 20, "Warehouse code", true);
+  const warehouse = await getWarehouseByCode(normalizedWarehouseCode);
+  if (!warehouse || Number(warehouse.status) !== 1) throw new HttpError(400, "库房不存在或已停用");
+
+  const materials = await MaterialArchive.findAll({
+    where: { delete_flag: 0, status: 1 },
+    include: [{ model: MaterialCategory, as: "category", attributes: ["category_name"], required: false }],
+    order: [["material_name", "ASC"]],
+  });
+
+  const rows = await Promise.all(materials.map(async (item) => {
+    const currentQty = await getCurrentStockQty(item.material_code, normalizedWarehouseCode);
+    return {
+      materialCode: item.material_code,
+      name: item.material_name,
+      specification: item.specification,
+      unit: item.unit,
+      price: Number(item.reference_price || 0),
+      categoryName: item.category?.category_name || "",
+      currentQty,
+    };
+  }));
+
+  return rows.filter((item) => Number(item.currentQty || 0) > 0);
 }
 
 async function buildPendingIssues(month = "", warehouseCode = "") {
@@ -1057,26 +1220,212 @@ async function buildDataQualityIssues(month = "", warehouseCode = "") {
 
 async function buildMonthlyBusinessSummary(month = "", warehouseCode = "") {
   const rows = [];
-  for (const [moduleKey, model, , , statusField, , dateField, warehouseField] of DATA_QUALITY_CHECKS) {
-    const data = await model.findAll({ where: { delete_flag: 0 } });
-    const scoped = data.filter((row) =>
-      rowMatchesMonth(row, month, dateField) &&
-      rowMatchesWarehouse(row, warehouseCode, warehouseField)
-    );
+  for (const spec of MONTHLY_BUSINESS_REPORT_SPECS) {
+    const data = await spec.model.findAll({ where: { delete_flag: 0, ...(warehouseCode ? { warehouse_code: warehouseCode } : {}) } });
+    const scoped = data.filter((row) => rowMatchesMonth(row, month, spec.dateField));
+    const completed = scoped.filter((row) => isCompletedStatus(row[spec.statusField]));
+    let totalQuantity = 0;
+    let totalAmount = 0;
+    if (completed.length) {
+      const details = await spec.detailModel.findAll({
+        where: { [spec.idField]: { [Op.in]: completed.map((row) => row.id) } },
+      });
+      totalQuantity = details.reduce((sum, row) => sum + Number(row[spec.quantityField] || 0), 0);
+      totalAmount = details.reduce((sum, row) => sum + Number(row[spec.amountField] || 0), 0);
+    }
     rows.push({
-      moduleKey,
-      total: scoped.length,
-      completed: scoped.filter((row) => {
-        const status = String(row[statusField] || "").toLowerCase();
-        return COMPLETED_STATUSES.has(status) || COMPLETED_STATUSES.has(row[statusField]);
-      }).length,
-      pending: scoped.filter((row) => {
-        const status = String(row[statusField] || "").toLowerCase();
-        return !COMPLETED_STATUSES.has(status) && !COMPLETED_STATUSES.has(row[statusField]);
-      }).length,
+      moduleKey: spec.moduleKey,
+      businessType: spec.label,
+      orderCount: scoped.length,
+      completedCount: completed.length,
+      pendingCount: scoped.length - completed.length,
+      totalQuantity: round2(totalQuantity),
+      totalAmount: round2(totalAmount),
     });
   }
   return rows;
+}
+
+async function buildMonthlyInventorySummary(month = "", warehouseCode = "") {
+  const stockMap = new Map();
+  const openings = await InventoryOpening.findAll({
+    where: {
+      warehouse_code: warehouseCode,
+      audit_status: { [Op.in]: Array.from(COMPLETED_STATUSES) },
+      delete_flag: 0,
+    },
+  });
+
+  for (const row of openings) {
+    if (rowOnOrBeforeMonthEnd(row, month, "create_time")) {
+      addStockQuantity(stockMap, row.material_code, row.opening_qty);
+    }
+  }
+
+  for (const spec of MONTHLY_INVENTORY_MOVEMENT_SPECS) {
+    const mains = await spec.model.findAll({
+      where: { warehouse_code: warehouseCode, delete_flag: 0 },
+    });
+    const ids = mains
+      .filter((row) => isCompletedStatus(row[spec.statusField]) && rowOnOrBeforeMonthEnd(row, month, spec.dateField))
+      .map((row) => row.id);
+    if (!ids.length) continue;
+    const details = await spec.detailModel.findAll({
+      where: { [spec.idField]: { [Op.in]: ids } },
+    });
+    for (const line of details) {
+      addStockQuantity(stockMap, line.material_code, spec.sign * Number(line[spec.quantityField] || 0));
+    }
+  }
+
+  const materialCodes = Array.from(stockMap.keys());
+  if (!materialCodes.length) return [];
+  const materials = await MaterialArchive.findAll({
+    where: { material_code: { [Op.in]: materialCodes }, delete_flag: 0 },
+    include: [{ model: MaterialCategory, as: "category", attributes: ["category_name"], required: false }],
+  });
+  const materialByCode = new Map(materials.map((row) => [row.material_code, row]));
+
+  return materialCodes
+    .map((materialCode) => {
+      const material = materialByCode.get(materialCode);
+      const endingQuantity = round2(stockMap.get(materialCode) || 0);
+      const referencePrice = round2(Number(material?.reference_price || 0));
+      return {
+        categoryName: material?.category?.category_name || "未分类",
+        materialCode,
+        materialName: material?.material_name || materialCode,
+        specification: material?.specification || "",
+        unit: material?.unit || "",
+        endingQuantity,
+        referencePrice,
+        endingAmount: round2(endingQuantity * referencePrice),
+      };
+    })
+    .filter((row) => Number(row.endingQuantity || 0) !== 0)
+    .sort((a, b) => `${a.categoryName}${a.materialCode}`.localeCompare(`${b.categoryName}${b.materialCode}`, "zh-Hans-CN"));
+}
+
+function buildMonthlyTotals(businessSummary = [], inventorySummary = [], issues = []) {
+  const businessByKey = new Map(businessSummary.map((row) => [row.moduleKey, row]));
+  return {
+    inboundQuantity: businessByKey.get("stockIn")?.totalQuantity || 0,
+    inboundAmount: businessByKey.get("stockIn")?.totalAmount || 0,
+    outboundQuantity: businessByKey.get("stockOut")?.totalQuantity || 0,
+    outboundAmount: businessByKey.get("stockOut")?.totalAmount || 0,
+    lossQuantity: businessByKey.get("lossOrder")?.totalQuantity || 0,
+    lossAmount: businessByKey.get("lossOrder")?.totalAmount || 0,
+    overflowQuantity: businessByKey.get("overflowOrder")?.totalQuantity || 0,
+    overflowAmount: businessByKey.get("overflowOrder")?.totalAmount || 0,
+    endingInventoryQuantity: round2(inventorySummary.reduce((sum, row) => sum + Number(row.endingQuantity || 0), 0)),
+    endingInventoryAmount: round2(inventorySummary.reduce((sum, row) => sum + Number(row.endingAmount || 0), 0)),
+    abnormalCount: issues.length,
+  };
+}
+
+async function buildMonthlyReportPayload({ warehouse, warehouseCode, month, action, actor, issues = null, generatedAt = null }) {
+  const normalizedIssues = Array.isArray(issues)
+    ? issues
+    : [
+        ...(await buildPendingIssues(month, warehouseCode)),
+        ...(await buildDataQualityIssues(month, warehouseCode)),
+      ];
+  const [businessSummary, inventorySummary] = await Promise.all([
+    buildMonthlyBusinessSummary(month, warehouseCode),
+    buildMonthlyInventorySummary(month, warehouseCode),
+  ]);
+  return {
+    reportType: "warehouse-monthly",
+    generatedAt: generatedAt || now().toISOString(),
+    warehouseCode,
+    warehouseName: warehouse?.warehouse_name || warehouseCode,
+    month,
+    action,
+    actionLabel: MONTHLY_ACTION_LABELS[action] || action,
+    actor,
+    businessSummary,
+    inventorySummary,
+    issues: normalizedIssues.map((item) => ({
+      moduleKey: item.moduleKey,
+      moduleName: MODULE_REPORT_LABELS[item.moduleKey] || item.moduleKey,
+      orderNo: item.orderNo,
+      status: item.status,
+      warehouseCode: item.warehouseCode,
+      reason: item.reason,
+    })),
+    totals: buildMonthlyTotals(businessSummary, inventorySummary, normalizedIssues),
+  };
+}
+
+function buildMonthlyReportWorkbook(report) {
+  const metaRows = [
+    { label: "库房", value: `${report.warehouseCode} / ${report.warehouseName}` },
+    { label: "月份", value: report.month },
+    { label: "操作类型", value: report.actionLabel },
+    { label: "操作人", value: report.actor },
+    { label: "生成时间", value: report.generatedAt },
+    { label: "异常记录数", value: report.totals.abnormalCount },
+  ];
+  const totalsRows = [
+    { label: "入库总数量", value: report.totals.inboundQuantity },
+    { label: "入库总金额", value: report.totals.inboundAmount },
+    { label: "出库总数量", value: report.totals.outboundQuantity },
+    { label: "出库总金额", value: report.totals.outboundAmount },
+    { label: "报损总数量", value: report.totals.lossQuantity },
+    { label: "报损总金额", value: report.totals.lossAmount },
+    { label: "报溢总数量", value: report.totals.overflowQuantity },
+    { label: "报溢总金额", value: report.totals.overflowAmount },
+    { label: "期末库存数量", value: report.totals.endingInventoryQuantity },
+    { label: "期末库存金额", value: report.totals.endingInventoryAmount },
+  ];
+  const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { font-family: "Microsoft YaHei", Arial, sans-serif; }
+    table { border-collapse: collapse; margin-bottom: 16px; }
+    th, td { border: 1px solid #888; padding: 6px 8px; mso-number-format: "\\@"; }
+    th { background: #f2f2f2; font-weight: 700; }
+    h2, h3 { margin: 12px 0 8px; }
+  </style>
+</head>
+<body>
+  <h2>库房月结报表</h2>
+  ${htmlTable([{ key: "label", label: "项目" }, { key: "value", label: "内容" }], metaRows)}
+  <h3>金额数量汇总</h3>
+  ${htmlTable([{ key: "label", label: "指标" }, { key: "value", label: "数值" }], totalsRows)}
+  <h3>月度业务汇总</h3>
+  ${htmlTable([
+    { key: "businessType", label: "业务类型" },
+    { key: "orderCount", label: "单据数" },
+    { key: "completedCount", label: "已完成数" },
+    { key: "pendingCount", label: "未完成数" },
+    { key: "totalQuantity", label: "总数量" },
+    { key: "totalAmount", label: "总金额" },
+  ], report.businessSummary)}
+  <h3>库存汇总</h3>
+  ${htmlTable([
+    { key: "categoryName", label: "物资类别" },
+    { key: "materialCode", label: "物资编码" },
+    { key: "materialName", label: "物资名称" },
+    { key: "specification", label: "规格" },
+    { key: "unit", label: "单位" },
+    { key: "endingQuantity", label: "期末库存数量" },
+    { key: "referencePrice", label: "参考单价" },
+    { key: "endingAmount", label: "期末库存金额" },
+  ], report.inventorySummary)}
+  <h3>异常业务记录</h3>
+  ${htmlTable([
+    { key: "moduleName", label: "业务模块" },
+    { key: "orderNo", label: "单号" },
+    { key: "status", label: "状态" },
+    { key: "warehouseCode", label: "库房" },
+    { key: "reason", label: "异常原因" },
+  ], report.issues)}
+</body>
+</html>`;
+  return Buffer.from(`\uFEFF${html}`, "utf8");
 }
 
 function safeFilePart(value) {
@@ -1085,20 +1434,10 @@ function safeFilePart(value) {
 
 async function writeMonthlyReportFile({ warehouse, warehouseCode, month, action, actor, issues }) {
   await fs.mkdir(monthlyReportDir, { recursive: true });
-  const fileName = `warehouse-monthly-${safeFilePart(warehouseCode)}-${safeFilePart(month)}-${safeFilePart(action)}-${Date.now()}.json`;
+  const fileName = `warehouse-monthly-${safeFilePart(warehouseCode)}-${safeFilePart(month)}-${safeFilePart(action)}-${Date.now()}.xls`;
   const filePath = path.join(monthlyReportDir, fileName);
-  const report = {
-    reportType: "warehouse-monthly",
-    generatedAt: now().toISOString(),
-    warehouseCode,
-    warehouseName: warehouse?.warehouse_name || warehouseCode,
-    month,
-    action,
-    actor,
-    summary: await buildMonthlyBusinessSummary(month, warehouseCode),
-    issues,
-  };
-  await fs.writeFile(filePath, JSON.stringify(report, null, 2), "utf8");
+  const report = await buildMonthlyReportPayload({ warehouse, warehouseCode, month, action, actor, issues });
+  await fs.writeFile(filePath, buildMonthlyReportWorkbook(report));
   return `warehouse-monthly/${fileName}`;
 }
 
@@ -1302,6 +1641,9 @@ export async function deleteWarningConfigDirect(id) {
 export async function runWarningScanDirect(options = {}) {
   const actor = options.actor || "system";
   const source = options.source || "manual";
+  const scopedWarehouseCodes = Array.isArray(options.warehouseCodes)
+    ? new Set(options.warehouseCodes.map((item) => String(item || "").trim()).filter(Boolean))
+    : null;
   const configs = await StockWarningConfig.findAll({
     where: { delete_flag: 0, is_valid: 1 },
     order: [["id", "DESC"]],
@@ -1309,6 +1651,9 @@ export async function runWarningScanDirect(options = {}) {
 
   const records = [];
   for (const config of configs) {
+    if (scopedWarehouseCodes && !scopedWarehouseCodes.has(String(config.warehouse_code || ""))) {
+      continue;
+    }
     const currentQty = await getCurrentStockQty(config.material_code, config.warehouse_code);
     let warningType = "";
     if (currentQty <= Number(config.min_stock || 0)) warningType = "low";
@@ -1600,16 +1945,8 @@ export async function listMonthlyRecordsDirect() {
   return rows.map(mapMonthlyRecord);
 }
 
-export async function downloadMonthlyReportDirect(id) {
-  const row = await WarehouseMonthlyRecord.findOne({ where: { id: Number(id) } });
-  if (!row) throw new HttpError(404, "月结记录不存在");
-  const reportUrl = String(row.report_url || "").trim();
-  if (!reportUrl) throw new HttpError(404, "月结报表文件不存在");
-  const fileName = path.basename(reportUrl);
-  let filePath = path.join(monthlyReportDir, fileName);
+async function rebuildMonthlyReportFile(row) {
   try {
-    await fs.access(filePath);
-  } catch {
     const month = `${row.monthly_year}-${String(row.monthly_month).padStart(2, "0")}`;
     const warehouse = await FirstWarehouseArchive.findOne({
       where: { warehouse_code: row.warehouse_code, delete_flag: 0 },
@@ -1620,11 +1957,57 @@ export async function downloadMonthlyReportDirect(id) {
       month,
       action: row.monthly_type,
       actor: row.operate_user || "system",
-      issues: [],
     });
     await row.update({ report_url: nextReportUrl });
-    filePath = path.join(monthlyReportDir, path.basename(nextReportUrl));
+    return path.join(monthlyReportDir, path.basename(nextReportUrl));
+  } catch (error) {
+    throw error;
   }
+}
+
+async function ensureMonthlyReportPath(row) {
+  const reportUrl = String(row.report_url || "").trim();
+  if (!reportUrl) throw new HttpError(404, "月结报表文件不存在");
+  const fileName = path.basename(reportUrl);
+  let filePath = path.join(monthlyReportDir, fileName);
+  if (path.extname(fileName).toLowerCase() !== ".xls") {
+    return rebuildMonthlyReportFile(row);
+  }
+  try {
+    await fs.access(filePath);
+  } catch {
+    filePath = await rebuildMonthlyReportFile(row);
+  }
+  return filePath;
+}
+
+async function monthlyReportPayloadFromRow(row) {
+  const month = `${row.monthly_year}-${String(row.monthly_month).padStart(2, "0")}`;
+  const warehouse = await FirstWarehouseArchive.findOne({
+    where: { warehouse_code: row.warehouse_code, delete_flag: 0 },
+  });
+  return buildMonthlyReportPayload({
+    warehouse,
+    warehouseCode: row.warehouse_code,
+    month,
+    action: row.monthly_type,
+    actor: row.operate_user || "system",
+    generatedAt: toIso(row.operate_time) || now().toISOString(),
+  });
+}
+
+export async function getMonthlyReportPreviewDirect(id) {
+  const row = await WarehouseMonthlyRecord.findOne({ where: { id: Number(id) } });
+  if (!row) throw new HttpError(404, "月结记录不存在");
+  if (String(row.report_url || "").trim()) await ensureMonthlyReportPath(row);
+  const report = await monthlyReportPayloadFromRow(row);
+  return { ...report, reportUrl: row.report_url || "" };
+}
+
+export async function downloadMonthlyReportDirect(id) {
+  const row = await WarehouseMonthlyRecord.findOne({ where: { id: Number(id) } });
+  if (!row) throw new HttpError(404, "月结记录不存在");
+  const filePath = await ensureMonthlyReportPath(row);
   return { fileName: path.basename(filePath), filePath };
 }
 

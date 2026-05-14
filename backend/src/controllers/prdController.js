@@ -262,7 +262,7 @@ export async function setWorkflow(req, res, next) {
 
 export async function reportQuery(req, res, next) {
   try {
-    const data = await prdService.queryReport({ ...req.body, ipAddress: req.ip });
+    const data = await prdService.queryReport({ ...req.body, ipAddress: req.ip, currentUser: req.currentUser });
     res.json(success(data));
   } catch (error) {
     next(error);
@@ -271,7 +271,7 @@ export async function reportQuery(req, res, next) {
 
 export async function reportExport(req, res, next) {
   try {
-    const data = await prdService.exportReport({ ...req.body, ipAddress: req.ip });
+    const data = await prdService.exportReport({ ...req.body, ipAddress: req.ip, currentUser: req.currentUser });
     sendAttachment(res, data);
   } catch (error) {
     next(error);
@@ -280,7 +280,7 @@ export async function reportExport(req, res, next) {
 
 export async function reportPrint(req, res, next) {
   try {
-    const data = await prdService.printReport({ ...req.body, ipAddress: req.ip });
+    const data = await prdService.printReport({ ...req.body, ipAddress: req.ip, currentUser: req.currentUser });
     res.json(success(data));
   } catch (error) {
     next(error);
@@ -289,7 +289,7 @@ export async function reportPrint(req, res, next) {
 
 export async function reportPreview(req, res, next) {
   try {
-    const data = await prdService.previewReport(req.body);
+    const data = await prdService.previewReport({ ...req.body, currentUser: req.currentUser });
     res.json(success(data));
   } catch (error) {
     next(error);
@@ -307,7 +307,7 @@ export async function reportLogs(req, res, next) {
 
 export async function reportPreference(req, res, next) {
   try {
-    const data = await prdService.getReportPreference(req.query.userId, req.query.reportType);
+    const data = await prdService.getReportPreference(req.currentUser?.id, req.query.reportType);
     res.json(success(data));
   } catch (error) {
     next(error);

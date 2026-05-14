@@ -252,6 +252,12 @@ async function ensurePreSyncSchema() {
         allowNull: true,
       },
     },
+    t_report_operation_log: {
+      operate_content: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
+    },
   };
 
   for (const [tableName, columns] of Object.entries(tableColumns)) {
@@ -259,7 +265,12 @@ async function ensurePreSyncSchema() {
     if (!currentColumns) continue;
 
     for (const [columnName, definition] of Object.entries(columns)) {
-      if (currentColumns[columnName]) continue;
+      if (currentColumns[columnName]) {
+        if (tableName === "t_report_operation_log" && columnName === "operate_content") {
+          await queryInterface.changeColumn(tableName, columnName, definition);
+        }
+        continue;
+      }
       await queryInterface.addColumn(tableName, columnName, definition);
     }
   }

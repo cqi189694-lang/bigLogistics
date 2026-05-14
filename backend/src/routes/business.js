@@ -10,8 +10,11 @@ import {
   exportOrdersController,
   getPrintTemplatesController,
   getModuleWorkflowController,
+  getCurrentStockController,
+  getMonthlyReportPreviewController,
   getOrderDetailController,
   getOverviewController,
+  listWarehouseStockMaterialsController,
   listOrdersController,
   listCheckReportsController,
   listMonthlyRecordsController,
@@ -96,6 +99,8 @@ const warningReadPermissions = [
 ];
 
 router.get("/overview", requirePermission(overviewReadPermissions), getOverviewController);
+router.get("/inventory/materials", requirePermission(overviewReadPermissions), listWarehouseStockMaterialsController);
+router.get("/inventory/current", requirePermission(overviewReadPermissions), getCurrentStockController);
 router.get("/logs", requirePermission(overviewReadPermissions), logsController);
 router.get("/warning-configs", requirePermission(warningReadPermissions), listWarningConfigsController);
 router.post("/warning-configs", requirePermission(warehousePermissions.warningConfig), saveWarningConfigController);
@@ -115,6 +120,7 @@ router.delete(
 router.post("/one-click-check", requirePermission(warehousePermissions.auditRun), runOneClickCheckController);
 router.get("/check-reports", requirePermission(auditReadPermissions), listCheckReportsController);
 router.post("/monthly-action", requirePermission(monthlyManagePermissions), runMonthlyActionController);
+router.get("/monthly-records/:id/report/preview", requirePermission(monthlyReadPermissions), getMonthlyReportPreviewController);
 router.get("/monthly-records/:id/report", requirePermission(monthlyReadPermissions), downloadMonthlyReportController);
 router.get("/monthly-records", requirePermission(monthlyReadPermissions), listMonthlyRecordsController);
 router.get("/workflow-approvers", requirePermission(businessReadPermissionCodes), listWorkflowApproversController);

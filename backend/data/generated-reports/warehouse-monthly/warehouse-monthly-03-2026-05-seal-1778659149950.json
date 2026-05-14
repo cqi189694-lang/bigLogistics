@@ -1,0 +1,60 @@
+{
+  "reportType": "warehouse-monthly",
+  "generatedAt": "2026-05-13T07:59:09.950Z",
+  "warehouseCode": "库房编码03",
+  "warehouseName": "库房名称03",
+  "month": "2026-05",
+  "action": "seal",
+  "actor": "mayuxia",
+  "summary": [
+    {
+      "moduleKey": "purchase",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "requisition",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "stockIn",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "stockOut",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "stockCheck",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "returnOrder",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "lossOrder",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "overflowOrder",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    }
+  ],
+  "issues": []
+}

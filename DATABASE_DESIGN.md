@@ -917,7 +917,7 @@
 - `operate_user`
 - `operate_time`
 - `operate_type`（查询 / 导出 / 打印 / 模板设计 / 模板编辑 / 模板删除 / 设置默认模板）
-- `operate_content`
+- `operate_content`（text，用于保存完整打印范围、模板、筛选条件等日志详情）
 - `ip_address`
 - `remark`
 

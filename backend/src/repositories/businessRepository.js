@@ -9,6 +9,7 @@ const {
   InventoryOpening,
   InventoryChangeLog,
   WarehouseMonthlyRecord,
+  StockWarningConfig,
   SysOrg,
   SysOperationLog,
   SysRole,
@@ -416,6 +417,13 @@ function round2(value) {
   return Math.round(Number(value) * 100) / 100;
 }
 
+const INVENTORY_APPROVED_STATUSES = new Set(["approved", "completed", "success", "closed", "已审核", "已完成", "已关闭"]);
+
+function isInventoryApprovedStatus(value) {
+  const text = String(value || "").trim();
+  return INVENTORY_APPROVED_STATUSES.has(text) || INVENTORY_APPROVED_STATUSES.has(text.toLowerCase());
+}
+
 function aggregateCheckResult(lines = []) {
   const results = new Set(lines.map((line) => line.result).filter(Boolean));
   if (!lines.length || !results.size || results.has("unCounted")) return "unCounted";
@@ -560,6 +568,20 @@ function mapInventoryLogs(rows) {
   }));
 }
 
+function mapInventoryOpenings(rows) {
+  return rows.map((row) => ({
+    id: row.id,
+    materialCode: row.material_code,
+    warehouseCode: row.warehouse_code,
+    openingQty: Number(row.opening_qty || 0),
+    unit: row.unit || "",
+    bizStatus: row.audit_status || "",
+    deleteFlag: row.delete_flag,
+    createTime: toIso(row.create_time),
+    updateTime: toIso(row.update_time),
+  }));
+}
+
 function mapSysLogs(rows) {
   return rows.map((row) => ({
     id: row.id,
@@ -657,6 +679,7 @@ async function loadOrderBucket(moduleKey) {
 function buildMaterialRows(materials, openings, changeLogs) {
   const openingMap = new Map();
   for (const row of openings) {
+    if (!isInventoryApprovedStatus(row.audit_status)) continue;
     const current = openingMap.get(row.material_code) || { qty: 0, amount: 0 };
     current.qty += Number(row.opening_qty || 0);
     current.amount += Number(row.opening_qty || 0) * Number(materials.get(row.material_code)?.reference_price || 0);
@@ -696,6 +719,7 @@ export async function readBusinessDb() {
     inventoryLogRows,
     supplierRows,
     warehouseRows,
+    warningConfigRows,
     monthlyRecordRows,
     workflowMap,
     businessLogRows,
@@ -716,6 +740,7 @@ export async function readBusinessDb() {
     InventoryChangeLog.findAll({ order: [["id", "ASC"]] }),
     EnterpriseArchive.findAll({ where: { delete_flag: 0, enterprise_type: "supplier" }, order: [["id", "ASC"]] }),
     FirstWarehouseArchive.findAll({ where: { delete_flag: 0 }, order: [["id", "ASC"]] }),
+    StockWarningConfig.findAll({ where: { delete_flag: 0 }, order: [["id", "ASC"]] }),
     WarehouseMonthlyRecord.findAll({ order: [["operate_time", "ASC"], ["id", "ASC"]] }),
     listWorkflowMap("business"),
     SysOperationLog.findAll({
@@ -751,6 +776,7 @@ export async function readBusinessDb() {
 
   return {
     materials: buildMaterialRows(materialMap, openingRows, inventoryLogRows),
+    inventoryOpenings: mapInventoryOpenings(openingRows),
     suppliers: supplierRows.map((item) => ({
       code: item.enterprise_code,
       name: item.enterprise_name,
@@ -802,7 +828,17 @@ export async function readBusinessDb() {
       remark: item.remark || "",
       reportUrl: item.report_url || "",
     })),
-    warningConfigs: [],
+    warningConfigs: warningConfigRows.map((item) => ({
+      id: item.id,
+      materialCode: item.material_code,
+      warehouseCode: item.warehouse_code,
+      minQty: Number(item.min_stock || 0),
+      maxQty: Number(item.max_stock || 0),
+      warningMode: item.warning_mode || "",
+      notifyMode: item.notify_mode || "",
+      isValid: item.is_valid,
+      deleteFlag: item.delete_flag,
+    })),
     warningRecords: [],
     checkReports: [],
     templates: {},

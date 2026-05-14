@@ -229,14 +229,21 @@
         <a-col :xs="24" :xl="8">
           <a-card size="small" title="核查条件区" :bordered="false">
             <a-form layout="vertical">
-              <a-form-item label="核查库房">
-                <a-select v-model:value="auditForm.warehouseCode" :options="warehouseOptions" allow-clear />
-              </a-form-item>
               <a-form-item label="核查范围">
                 <a-radio-group v-model:value="auditForm.scope">
                   <a-radio value="warehouse">当前库房</a-radio>
                   <a-radio value="all">全部业务</a-radio>
                 </a-radio-group>
+              </a-form-item>
+              <a-form-item label="核查库房" :required="auditRequiresWarehouse">
+                <a-select
+                  v-model:value="auditForm.warehouseCode"
+                  :options="warehouseOptions"
+                  :disabled="!auditRequiresWarehouse"
+                  :placeholder="auditRequiresWarehouse ? '请选择库房' : '全部业务无需选择库房'"
+                  allow-clear
+                  show-search
+                />
               </a-form-item>
               <a-form-item label="核查类型">
                 <a-input :value="checkTypeLabel(auditForm.checkType)" disabled />
@@ -245,7 +252,7 @@
                 <a-date-picker v-model:value="auditForm.month" picker="month" value-format="YYYY-MM" style="width: 100%" />
               </a-form-item>
               <div class="table-toolbar">
-                <a-button type="primary" :loading="loading" :disabled="!canRunAudit || loading" @click="$emit('run-check')">
+                <a-button type="primary" :loading="loading" :disabled="!canRunCheckAction" @click="$emit('run-check')">
                   {{ loading ? "核查中" : "重新核查" }}
                 </a-button>
                 <a-button :disabled="loading || !checkReports.length" @click="exportCheckReport">导出核查报告</a-button>
@@ -452,47 +459,110 @@
   <a-modal
     :open="reportPreviewVisible"
     title="月结报表预览"
-    width="720px"
+    width="1040px"
     destroy-on-close
     @update:open="handleReportPreviewChange"
   >
-    <template v-if="selectedMonthlyRecord">
-      <div class="master-detail-list">
-        <div class="master-detail-item">
-          <span>库房</span>
-          <strong>{{ selectedMonthlyRecord.warehouseCode || "-" }}</strong>
+    <a-spin :spinning="reportPreviewLoading">
+      <template v-if="selectedMonthlyRecord">
+        <div class="monthly-report-preview">
+          <div class="master-detail-list">
+            <div class="master-detail-item">
+              <span>库房</span>
+              <strong>{{ selectedMonthlyRecord.warehouseCode || "-" }}</strong>
+            </div>
+            <div class="master-detail-item">
+              <span>月份</span>
+              <strong>{{ selectedMonthlyRecord.month || "-" }}</strong>
+            </div>
+            <div class="master-detail-item">
+              <span>操作类型</span>
+              <strong>{{ modeLabel(selectedMonthlyRecord.action) }}</strong>
+            </div>
+            <div class="master-detail-item">
+              <span>操作人</span>
+              <strong>{{ selectedMonthlyRecord.actor || "-" }}</strong>
+            </div>
+            <div class="master-detail-item">
+              <span>状态</span>
+              <strong>{{ statusLabel(selectedMonthlyRecord.status) }}</strong>
+            </div>
+            <div class="master-detail-item">
+              <span>操作时间</span>
+              <strong>{{ formatDateTime(selectedMonthlyRecord.operateTime) }}</strong>
+            </div>
+            <div class="master-detail-item">
+              <span>报表文件</span>
+              <strong>{{ reportFileName }}</strong>
+            </div>
+            <div class="master-detail-item">
+              <span>操作说明</span>
+              <strong>{{ selectedMonthlyRecord.remark || "-" }}</strong>
+            </div>
+          </div>
+
+          <a-alert v-if="reportPreviewError" type="warning" show-icon :message="reportPreviewError" />
+
+          <div class="monthly-report-preview__filters">
+            <a-select
+              v-model:value="reportFilters.businessType"
+              allow-clear
+              placeholder="业务类型"
+              :options="businessTypeFilterOptions"
+              style="width: 180px"
+            />
+            <a-select
+              v-model:value="reportFilters.categoryName"
+              allow-clear
+              placeholder="物资类别"
+              :options="categoryFilterOptions"
+              style="width: 180px"
+            />
+          </div>
+
+          <div class="monthly-report-preview__metrics">
+            <div v-for="item in monthlyMetricItems" :key="item.label" class="monthly-report-preview__metric">
+              <span>{{ item.label }}</span>
+              <strong>{{ item.value }}</strong>
+            </div>
+          </div>
+
+          <section class="monthly-report-preview__section">
+            <div class="monthly-report-preview__section-title">月度业务汇总</div>
+            <a-table
+              row-key="businessType"
+              size="small"
+              :pagination="false"
+              :columns="businessSummaryColumns"
+              :data-source="filteredBusinessSummary"
+            />
+          </section>
+
+          <section class="monthly-report-preview__section">
+            <div class="monthly-report-preview__section-title">库存汇总</div>
+            <a-table
+              row-key="materialCode"
+              size="small"
+              :pagination="{ pageSize: 5, showSizeChanger: false }"
+              :columns="inventorySummaryColumns"
+              :data-source="filteredInventorySummary"
+            />
+          </section>
+
+          <section class="monthly-report-preview__section">
+            <div class="monthly-report-preview__section-title">异常业务记录</div>
+            <a-table
+              row-key="orderNo"
+              size="small"
+              :pagination="{ pageSize: 5, showSizeChanger: false }"
+              :columns="issueColumns"
+              :data-source="reportIssues"
+            />
+          </section>
         </div>
-        <div class="master-detail-item">
-          <span>月份</span>
-          <strong>{{ selectedMonthlyRecord.month || "-" }}</strong>
-        </div>
-        <div class="master-detail-item">
-          <span>操作类型</span>
-          <strong>{{ modeLabel(selectedMonthlyRecord.action) }}</strong>
-        </div>
-        <div class="master-detail-item">
-          <span>操作人</span>
-          <strong>{{ selectedMonthlyRecord.actor || "-" }}</strong>
-        </div>
-        <div class="master-detail-item">
-          <span>状态</span>
-          <strong>{{ statusLabel(selectedMonthlyRecord.status) }}</strong>
-        </div>
-        <div class="master-detail-item">
-          <span>操作时间</span>
-          <strong>{{ formatDateTime(selectedMonthlyRecord.operateTime) }}</strong>
-        </div>
-        <div class="master-detail-item">
-          <span>报表文件</span>
-          <strong>{{ selectedMonthlyRecord.reportUrl || "-" }}</strong>
-        </div>
-        <div class="master-detail-item">
-          <span>操作说明</span>
-          <strong>{{ selectedMonthlyRecord.remark || "-" }}</strong>
-        </div>
-      </div>
-    </template>
-    <a-empty v-else description="暂无报表数据" />
+      </template>
+      <a-empty v-else description="暂无报表数据" />
+    </a-spin>
     <template #footer>
       <a-button
         v-if="selectedMonthlyRecord?.reportUrl"
@@ -507,7 +577,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from "vue";
+import { computed, reactive, ref } from "vue";
 import { formatDateTime } from "../../utils/date";
 
 const warehouseColumns = [
@@ -527,6 +597,34 @@ const monthlyColumns = [
   { title: "操作时间", dataIndex: "operateTime", key: "operateTime", width: 180 },
   { title: "状态", key: "status", width: 90 },
   { title: "报表", key: "report", width: 100 },
+];
+
+const businessSummaryColumns = [
+  { title: "业务类型", dataIndex: "businessType", key: "businessType", width: 110 },
+  { title: "单据数", dataIndex: "orderCount", key: "orderCount", width: 90, align: "right" },
+  { title: "已完成数", dataIndex: "completedCount", key: "completedCount", width: 100, align: "right" },
+  { title: "未完成数", dataIndex: "pendingCount", key: "pendingCount", width: 100, align: "right" },
+  { title: "总数量", dataIndex: "totalQuantity", key: "totalQuantity", width: 110, align: "right" },
+  { title: "总金额", dataIndex: "totalAmount", key: "totalAmount", width: 110, align: "right" },
+];
+
+const inventorySummaryColumns = [
+  { title: "物资类别", dataIndex: "categoryName", key: "categoryName", width: 130 },
+  { title: "物资编码", dataIndex: "materialCode", key: "materialCode", width: 130 },
+  { title: "物资名称", dataIndex: "materialName", key: "materialName", width: 160 },
+  { title: "规格", dataIndex: "specification", key: "specification", width: 100 },
+  { title: "单位", dataIndex: "unit", key: "unit", width: 80 },
+  { title: "期末数量", dataIndex: "endingQuantity", key: "endingQuantity", width: 110, align: "right" },
+  { title: "参考单价", dataIndex: "referencePrice", key: "referencePrice", width: 110, align: "right" },
+  { title: "期末金额", dataIndex: "endingAmount", key: "endingAmount", width: 110, align: "right" },
+];
+
+const issueColumns = [
+  { title: "业务模块", dataIndex: "moduleName", key: "moduleName", width: 120 },
+  { title: "单号", dataIndex: "orderNo", key: "orderNo", width: 150 },
+  { title: "状态", dataIndex: "status", key: "status", width: 100 },
+  { title: "库房", dataIndex: "warehouseCode", key: "warehouseCode", width: 110 },
+  { title: "异常原因", dataIndex: "reason", key: "reason" },
 ];
 
 const warningConfigMaterialColumns = [
@@ -577,6 +675,7 @@ const props = defineProps({
   canConfigWarning: { type: Boolean, default: true },
   canScanWarning: { type: Boolean, default: true },
   canHandleWarning: { type: Boolean, default: true },
+  loadMonthlyReportPreview: { type: Function, default: null },
 });
 
 const emit = defineEmits([
@@ -668,9 +767,58 @@ const warningConfigRowSelection = computed(() => ({
   selectedRowKeys: props.selectedWarningConfigIds || [],
   onChange: (keys) => emit("update:selected-warning-config-ids", keys),
 }));
+const auditRequiresWarehouse = computed(() => props.auditForm.scope === "warehouse");
+const canRunCheckAction = computed(() =>
+  props.canRunAudit &&
+  !props.loading &&
+  (!auditRequiresWarehouse.value || Boolean(props.auditForm.warehouseCode))
+);
 
 const reportPreviewVisible = ref(false);
 const selectedMonthlyRecord = ref(null);
+const reportPreviewData = ref(null);
+const reportPreviewLoading = ref(false);
+const reportPreviewError = ref("");
+const reportFilters = reactive({ businessType: undefined, categoryName: undefined });
+
+const monthlyReportData = computed(() => reportPreviewData.value || selectedMonthlyRecord.value?.reportData || {});
+const monthlyTotals = computed(() => monthlyReportData.value?.totals || {});
+const monthlyMetricItems = computed(() => [
+  { label: "入库总数量", value: monthlyTotals.value.inboundQuantity ?? 0 },
+  { label: "入库总金额", value: monthlyTotals.value.inboundAmount ?? 0 },
+  { label: "出库总数量", value: monthlyTotals.value.outboundQuantity ?? 0 },
+  { label: "出库总金额", value: monthlyTotals.value.outboundAmount ?? 0 },
+  { label: "报损总金额", value: monthlyTotals.value.lossAmount ?? 0 },
+  { label: "报溢总金额", value: monthlyTotals.value.overflowAmount ?? 0 },
+  { label: "期末库存数量", value: monthlyTotals.value.endingInventoryQuantity ?? 0 },
+  { label: "期末库存金额", value: monthlyTotals.value.endingInventoryAmount ?? 0 },
+]);
+const businessTypeFilterOptions = computed(() =>
+  uniqueOptions((monthlyReportData.value?.businessSummary || []).map((item) => item.businessType))
+);
+const categoryFilterOptions = computed(() =>
+  uniqueOptions((monthlyReportData.value?.inventorySummary || []).map((item) => item.categoryName))
+);
+const filteredBusinessSummary = computed(() =>
+  (monthlyReportData.value?.businessSummary || []).filter((item) =>
+    !reportFilters.businessType || item.businessType === reportFilters.businessType
+  )
+);
+const filteredInventorySummary = computed(() =>
+  (monthlyReportData.value?.inventorySummary || []).filter((item) =>
+    !reportFilters.categoryName || item.categoryName === reportFilters.categoryName
+  )
+);
+const reportIssues = computed(() => monthlyReportData.value?.issues || []);
+const reportFileName = computed(() => {
+  const file = monthlyReportData.value?.reportUrl || selectedMonthlyRecord.value?.reportUrl || "";
+  if (!file) return "-";
+  return String(file).split(/[\\/]/).pop().replace(/\.json$/i, ".xls");
+});
+
+function uniqueOptions(values = []) {
+  return Array.from(new Set(values.filter(Boolean))).map((value) => ({ label: value, value }));
+}
 
 function warningTagColor(type) {
   if (type === "low") return "red";
@@ -889,14 +1037,36 @@ function printWarningReport() {
   emit("print-warning-report");
 }
 
-function openMonthlyReport(record) {
+async function openMonthlyReport(record) {
   selectedMonthlyRecord.value = record;
+  reportPreviewData.value = record?.reportData || null;
+  reportPreviewError.value = "";
+  reportFilters.businessType = undefined;
+  reportFilters.categoryName = undefined;
   reportPreviewVisible.value = true;
+  if (!props.loadMonthlyReportPreview || !record?.id) return;
+  reportPreviewLoading.value = true;
+  try {
+    const data = await props.loadMonthlyReportPreview(record);
+    if (selectedMonthlyRecord.value?.id !== record.id) return;
+    reportPreviewData.value = data || null;
+    if (data?.reportUrl) {
+      selectedMonthlyRecord.value = { ...selectedMonthlyRecord.value, reportUrl: data.reportUrl };
+    }
+  } catch (error) {
+    reportPreviewError.value = error?.message || "月结报表加载失败";
+  } finally {
+    reportPreviewLoading.value = false;
+  }
 }
 
 function closeMonthlyReport() {
   reportPreviewVisible.value = false;
   selectedMonthlyRecord.value = null;
+  reportPreviewData.value = null;
+  reportPreviewError.value = "";
+  reportFilters.businessType = undefined;
+  reportFilters.categoryName = undefined;
 }
 
 function handleReportPreviewChange(open) {
@@ -927,5 +1097,57 @@ function handleReportPreviewChange(open) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.monthly-report-preview {
+  display: grid;
+  gap: 14px;
+}
+
+.monthly-report-preview__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.monthly-report-preview__metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.monthly-report-preview__metric {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #e8eefb;
+  border-radius: 8px;
+  background: #f8fbff;
+}
+
+.monthly-report-preview__metric span {
+  display: block;
+  color: #667085;
+  font-size: 12px;
+}
+
+.monthly-report-preview__metric strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 18px;
+}
+
+.monthly-report-preview__section {
+  display: grid;
+  gap: 8px;
+}
+
+.monthly-report-preview__section-title {
+  font-weight: 700;
+}
+
+@media (max-width: 960px) {
+  .monthly-report-preview__metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 </style>

@@ -606,8 +606,8 @@ const documentStatusOptions = [
 
 const inventoryStatusOptions = [
   { label: "正常", value: "normal" },
-  { label: "预警", value: "warning" },
-  { label: "冻结", value: "locked" },
+  { label: "不足", value: "shortage" },
+  { label: "超额", value: "excess" },
 ];
 
 const invoiceTypeOptions = [
@@ -680,18 +680,43 @@ const columnLabelMap = {
   unit: "单位",
   stockQty: "现存量",
   stockAmount: "现存金额",
+  minQty: "最低库存",
+  maxQty: "最高库存",
+  inventoryStatus: "库存状态",
   operateTime: "操作时间",
   changeType: "变动类型",
   changeQuantity: "变动数量",
   changeAmount: "变动金额",
+  warehouseCode: "库房编码",
+  warehouseName: "库房名称",
   relatedOrderType: "关联单据类型",
   relatedOrderId: "关联单据号",
+  relatedOrderNo: "关联单据号",
+  sourceOrderNo: "来源单据号",
+  targetOrderNo: "目标单据号",
   orderNo: "单据号",
   orderType: "单据类型",
   operateDate: "业务日期",
   quantity: "数量",
   unitPrice: "单价",
   amount: "金额",
+  reason: "原因",
+  lossReason: "报损原因",
+  overflowReason: "报溢原因",
+  returnReason: "退货原因",
+  checkReason: "盘点原因",
+  operator: "操作人",
+  operateUser: "操作人",
+  createUser: "创建人",
+  person: "人员",
+  returnPerson: "退货人",
+  lossPerson: "报损人",
+  overflowPerson: "报溢人",
+  checker: "盘点人",
+  storekeeper: "库管员",
+  approvalStatus: "审核状态",
+  auditStatus: "审核状态",
+  bizStatus: "审核状态",
   purchaseDept: "采购部门",
   purchaseUser: "采购员",
   supplierCode: "供应商",
@@ -1383,6 +1408,11 @@ function translateValue(key, value) {
       warning: "预警",
       locked: "冻结",
     },
+    inventoryStatus: {
+      normal: "正常",
+      shortage: "不足",
+      excess: "超额",
+    },
     orderType: {
       stockIn: "入库单",
       stockOut: "出库单",
@@ -1630,18 +1660,25 @@ function currentPageReportRowKeys() {
   const start = (tablePagination.current - 1) * tablePagination.pageSize;
   return sortedRows.value
     .slice(start, start + tablePagination.pageSize)
-    .map((item, index) =>
-      String(
+    .map((item, index) => {
+      const compositeKey = [
+        item.warehouseCode,
+        item.materialCode || item.code,
+        item.month,
+        item.operateTime || item.operateDate,
+      ].filter(Boolean).join("::");
+      return String(
         item.id ||
         item.orderNo ||
         item.relatedOrderId ||
+        compositeKey ||
         item.materialCode ||
         item.code ||
         item.month ||
         item.name ||
         `${form.reportType}-${start + index}`
-      )
-    );
+      );
+    });
 }
 
 function buildExportPayload() {

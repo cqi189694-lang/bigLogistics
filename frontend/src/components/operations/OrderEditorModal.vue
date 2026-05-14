@@ -58,7 +58,12 @@
         </a-col>
         <a-col v-if="usesWarehouse" :xs="24" :md="12" :xl="8">
           <a-form-item label="库房" :required="isRequiredField('warehouseCode')">
-            <a-select v-model:value="state.form.warehouseCode" :options="warehouseOptions" allow-clear />
+            <a-select
+              v-model:value="state.form.warehouseCode"
+              :options="warehouseOptions"
+              allow-clear
+              @change="$emit('field-change', 'warehouseCode')"
+            />
           </a-form-item>
         </a-col>
         <a-col v-if="usesSupplier" :xs="24" :md="12" :xl="8">
@@ -136,6 +141,8 @@
                 :options="materialOptions"
                 show-search
                 allow-clear
+                :disabled="materialSelectDisabled"
+                :placeholder="materialSelectDisabled ? '请先选择库房' : undefined"
                 style="width: 100%"
                 @change="$emit('sync-line-material', record.__index)"
               />
@@ -214,6 +221,7 @@ const props = defineProps({
   warehouseOptions: { type: Array, default: () => [] },
   supplierOptions: { type: Array, default: () => [] },
   materialOptions: { type: Array, default: () => [] },
+  materialSelectDisabled: { type: Boolean, default: false },
   fieldOptions: { type: Object, default: () => ({}) },
   lineColumns: { type: Array, default: () => [] },
   lineRows: { type: Array, default: () => [] },

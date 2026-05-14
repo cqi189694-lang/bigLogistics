@@ -3,9 +3,12 @@ import { nextId, readBusinessDb, writeBusinessDb } from "../repositories/busines
 import {
   getBusinessLogsDirect,
   getBusinessOverviewDirect,
+  getCurrentStockQty as getCurrentStockQtyDirect,
+  listWarehouseStockMaterialsDirect,
   deleteWarningConfigDirect,
   deleteWarningRecordDirect,
   downloadMonthlyReportDirect,
+  getMonthlyReportPreviewDirect,
   handleWarningRecordDirect,
   listCheckReportsDirect,
   listMonthlyRecordsDirect,
@@ -32,6 +35,8 @@ const STATUS_LABELS = {
   countedPendingApproval: "盘点待审核",
 };
 
+const INVENTORY_COMPLETED_STATUSES = new Set(["approved", "completed", "success", "closed", "已审核", "已完成", "已关闭"]);
+
 const MODULES = {
   purchase: { orderKey: "purchaseOrders", approvalKey: "purchaseApprovals", prefix: "CG" },
   requisition: { orderKey: "requisitions", approvalKey: "requisitionApprovals", prefix: "QL" },
@@ -56,6 +61,11 @@ const MODULE_TEMPLATE_META = {
 
 const MODULE_TEMPLATE_TYPE_MAP = {
   purchase: "operation-purchase",
+  requisition: "operation-requisition",
+  stockIn: "operation-stock-in",
+  stockOut: "operation-stock-out",
+  stockCheck: "operation-stock-check",
+  returnOrder: "operation-return",
   lossOrder: "operation-loss",
   overflowOrder: "operation-overflow",
 };
@@ -69,6 +79,10 @@ const MODULE_EXPORT_LABELS = {
   returnOrder: "一级库退货",
   lossOrder: "一级库报损",
   overflowOrder: "一级库报溢",
+};
+
+const WORKFLOW_FALLBACK_MODULES = {
+  overflowOrder: "lossOrder",
 };
 
 const STATUS_EXPORT_LABELS = {
@@ -91,6 +105,14 @@ const MODE_EXPORT_LABELS = {
   fromStockIn: "参照入库",
   serial: "串行审批",
   parallel: "并行审批",
+};
+
+const OUTBOUND_TYPE_LABELS = {
+  requisition: "参照请领",
+  fromRequisition: "参照请领",
+  stockIn: "参照入库",
+  fromStockIn: "参照入库",
+  manual: "科室领用",
 };
 
 const COMMON_EXPORT_COLUMNS = [
@@ -189,6 +211,14 @@ function normalizeText(value, max, fieldName, required = false) {
   if (required && !text) throw new HttpError(400, `${fieldName}不能为空`);
   if (text.length > max) throw new HttpError(400, `${fieldName}最多 ${max} 个字符`);
   return text;
+}
+
+function normalizeOutboundTypeValue(value, mode) {
+  const text = toTrimmed(value);
+  if (text) return OUTBOUND_TYPE_LABELS[text] || text;
+  if (mode === "fromRequisition") return OUTBOUND_TYPE_LABELS.fromRequisition;
+  if (mode === "fromStockIn") return OUTBOUND_TYPE_LABELS.fromStockIn;
+  return "";
 }
 
 function parseDateOnly(value, fieldName) {
@@ -297,12 +327,120 @@ function materialMap(db) {
   return new Map((db.materials || []).map((item) => [item.code, item]));
 }
 
+function isInventoryCompletedStatus(status) {
+  const normalized = String(status || "").trim().toLowerCase();
+  return INVENTORY_COMPLETED_STATUSES.has(normalized) || INVENTORY_COMPLETED_STATUSES.has(String(status || ""));
+}
+
+function addWarehouseStock(stockMap, materialCode, warehouseCode, expectedWarehouseCode, quantityDelta) {
+  if (!materialCode || String(warehouseCode || "") !== String(expectedWarehouseCode || "")) return;
+  const current = stockMap.get(materialCode) || 0;
+  stockMap.set(materialCode, round2(current + Number(quantityDelta || 0)));
+}
+
+function getWarehouseCurrentStockMap(db, warehouseCode) {
+  const stockMap = new Map();
+  for (const row of db.inventoryOpenings || []) {
+    if (row.deleteFlag === 1 || !isInventoryCompletedStatus(row.bizStatus ?? row.auditStatus ?? row.audit_status)) continue;
+    addWarehouseStock(stockMap, row.materialCode, row.warehouseCode, warehouseCode, row.openingQty);
+  }
+
+  const movements = [
+    { rows: db.stockIns || [], sign: 1 },
+    { rows: db.stockOuts || [], sign: -1 },
+    { rows: db.returnOrders || [], sign: -1 },
+    { rows: db.lossOrders || [], sign: -1 },
+    { rows: db.overflowOrders || [], sign: 1 },
+  ];
+
+  for (const movement of movements) {
+    for (const order of activeItems(movement.rows)) {
+      if (!isInventoryCompletedStatus(order.status)) continue;
+      for (const line of order.lines || []) {
+        addWarehouseStock(stockMap, line.materialCode, order.warehouseCode, warehouseCode, movement.sign * Number(line.quantity || 0));
+      }
+    }
+  }
+
+  for (const order of activeItems(db.stockChecks || [])) {
+    if (!isInventoryCompletedStatus(order.status)) continue;
+    for (const line of order.lines || []) {
+      addWarehouseStock(stockMap, line.materialCode, order.warehouseCode, warehouseCode, Number(line.diffQuantity || 0));
+    }
+  }
+
+  return stockMap;
+}
+
 function supplierMap(db) {
   return new Map((db.suppliers || []).map((item) => [item.code, item]));
 }
 
 function warehouseMap(db) {
   return new Map((db.warehouses || []).map((item) => [item.code, item]));
+}
+
+function isSuperAdminUser(currentUser = null) {
+  return Boolean(currentUser?.roles?.some((role) => Number(role.id) === 1));
+}
+
+function warehouseDataScope(db, currentUser = null) {
+  if (!currentUser) return new Set();
+  if (isSuperAdminUser(currentUser)) return null;
+  return new Set(
+    (db.warehouses || [])
+      .filter((item) => Number(item.enabled ?? item.status ?? 1) === 1)
+      .filter((item) => Number(item.manager) === Number(currentUser.id))
+      .map((item) => item.code)
+      .filter(Boolean)
+  );
+}
+
+function rowWarehouseCode(row = {}) {
+  return toTrimmed(row.warehouseCode || row.code || row.parentWarehouse || row.parentWarehouseCode);
+}
+
+function canAccessWarehouse(scopedCodes, warehouseCode) {
+  if (scopedCodes === null) return true;
+  const code = toTrimmed(warehouseCode);
+  return Boolean(code && scopedCodes.has(code));
+}
+
+function assertWarehouseDataAccess(db, currentUser, warehouseCode, operation = "操作") {
+  const scopedCodes = warehouseDataScope(db, currentUser);
+  if (canAccessWarehouse(scopedCodes, warehouseCode)) return;
+  throw new HttpError(403, `当前账号无权${operation}该库房数据`);
+}
+
+function filterWarehouseScopedRows(rows = [], db, currentUser, options = {}) {
+  const scopedCodes = warehouseDataScope(db, currentUser);
+  if (scopedCodes === null) return rows;
+  return (rows || []).filter((row) => {
+    if (options.excludeGlobal && row.scope === "all") return false;
+    return canAccessWarehouse(scopedCodes, rowWarehouseCode(row));
+  });
+}
+
+function logMatchesWarehouseScope(log = {}, db, scopedCodes) {
+  if (scopedCodes === null) return true;
+  const targetType = toTrimmed(log.targetType);
+  const targetId = Number(log.targetId);
+  const moduleMeta = MODULES[targetType];
+  if (moduleMeta) {
+    const order = activeItems(db[moduleMeta.orderKey] || []).find((item) => Number(item.id) === targetId);
+    return canAccessWarehouse(scopedCodes, orderWarehouseCode(targetType, order));
+  }
+  if (targetType === "warehouse") {
+    const content = toTrimmed(log.operateContent);
+    return Array.from(scopedCodes).some((code) => content.includes(code));
+  }
+  return false;
+}
+
+function filterWarehouseScopedLogs(logs = [], db, currentUser = null) {
+  const scopedCodes = warehouseDataScope(db, currentUser);
+  if (scopedCodes === null) return logs;
+  return (logs || []).filter((log) => logMatchesWarehouseScope(log, db, scopedCodes));
 }
 
 function orderWarehouseCode(moduleKey, order = {}) {
@@ -751,10 +889,15 @@ function ensureEditable(order) {
   }
 }
 
-function getWorkflow(db, moduleKey) {
+function workflowMissingError(moduleKey) {
+  return new HttpError(400, `${MODULE_EXPORT_LABELS[moduleKey] || moduleKey}审批流程未配置，请先配置审批流程`);
+}
+
+function getWorkflow(db, moduleKey, options = {}) {
   const workflow = db.workflows?.[moduleKey];
   if (!Array.isArray(workflow) || workflow.length === 0) {
-    throw new HttpError(400, `Workflow for ${moduleKey} is not configured`);
+    if (options.allowMissing) return [];
+    throw workflowMissingError(moduleKey);
   }
   return workflow;
 }
@@ -762,7 +905,18 @@ function getWorkflow(db, moduleKey) {
 async function getEffectiveWorkflow(db, moduleKey) {
   const persistedWorkflow = await getPersistedWorkflow("business", moduleKey);
   if (Array.isArray(persistedWorkflow) && persistedWorkflow.length) return persistedWorkflow;
-  return getWorkflow(db, moduleKey);
+  const workflow = getWorkflow(db, moduleKey, { allowMissing: true });
+  if (workflow.length) return workflow;
+
+  const fallbackModuleKey = WORKFLOW_FALLBACK_MODULES[moduleKey];
+  if (fallbackModuleKey) {
+    const persistedFallbackWorkflow = await getPersistedWorkflow("business", fallbackModuleKey);
+    if (Array.isArray(persistedFallbackWorkflow) && persistedFallbackWorkflow.length) return persistedFallbackWorkflow;
+    const fallbackWorkflow = getWorkflow(db, fallbackModuleKey, { allowMissing: true });
+    if (fallbackWorkflow.length) return fallbackWorkflow;
+  }
+
+  throw workflowMissingError(moduleKey);
 }
 
 function buildApprovalRecords(approvals, orderId, workflow) {
@@ -907,12 +1061,17 @@ function enrichStandardLines(lines, materials, options = {}) {
   });
 }
 
-function enrichInventoryChangeLines(lines, materials, mode) {
+function enrichInventoryChangeLines(lines, materials, mode, options = {}) {
   if (!Array.isArray(lines) || lines.length === 0) throw new HttpError(400, "Missing required line items");
-  return lines.map((line, index) => {
+  const currentStockByMaterialCode = options.currentStockByMaterialCode || new Map();
+  const normalizedLines = lines.map((line, index) => {
     const material = materials.get(line.materialCode);
     if (!material || material.enabled !== 1) throw new HttpError(400, "Selected material is invalid or disabled");
-    const stockQuantity = round2(Number(line.stockQuantity ?? material.stockQty));
+    const stockQuantity = round2(Number(
+      currentStockByMaterialCode.has(material.code)
+        ? currentStockByMaterialCode.get(material.code)
+        : (line.stockQuantity ?? material.stockQty)
+    ));
     const quantity = Number(line.quantity);
     const unitPrice = round2(line.unitPrice ?? inventoryPrice(material) ?? material.price);
     const amount = line.amount == null ? round2(quantity * unitPrice) : round2(line.amount);
@@ -933,14 +1092,33 @@ function enrichInventoryChangeLines(lines, materials, mode) {
       remark: normalizeText(line.remark, 50, `Line ${index + 1} remark`),
     };
   });
+  if (mode === "out") {
+    const requestedByMaterial = new Map();
+    const stockByMaterial = new Map();
+    for (const line of normalizedLines) {
+      requestedByMaterial.set(line.materialCode, round2((requestedByMaterial.get(line.materialCode) || 0) + Number(line.quantity || 0)));
+      stockByMaterial.set(line.materialCode, line.stockQuantity);
+    }
+    for (const [materialCode, requestedQuantity] of requestedByMaterial) {
+      const stockQuantity = Number(stockByMaterial.get(materialCode) || 0);
+      if (requestedQuantity > stockQuantity) {
+        throw new HttpError(400, `物资 ${materialCode} 本次扣减总数量 ${requestedQuantity} 超过当前总库存 ${stockQuantity}`);
+      }
+    }
+  }
+  return normalizedLines;
 }
 
-function enrichStockCheckLines(lines, materials) {
+function enrichStockCheckLines(lines, materials, currentStockByMaterialCode = new Map()) {
   if (!Array.isArray(lines) || lines.length === 0) throw new HttpError(400, "Missing required line items");
   return lines.map((line, index) => {
     const material = materials.get(line.materialCode);
     if (!material || material.enabled !== 1) throw new HttpError(400, "Selected material is invalid or disabled");
-    const bookQuantity = round2(Number(line.bookQuantity ?? material.stockQty));
+    const bookQuantity = round2(Number(
+      line.bookQuantity ?? (
+        currentStockByMaterialCode.has(material.code) ? currentStockByMaterialCode.get(material.code) : material.stockQty
+      )
+    ));
     const bookPrice = round2(Number(line.bookPrice ?? inventoryPrice(material) ?? material.price));
     const actualQuantity = line.actualQuantity == null || line.actualQuantity === "" ? null : round2(Number(line.actualQuantity));
     const actualPrice = line.actualPrice == null || line.actualPrice === "" ? null : round2(Number(line.actualPrice));
@@ -1083,6 +1261,7 @@ function validateStockIn(db, payload) {
 function validateStockOut(db, payload) {
   const mode = validateMode("stockOut", payload.mode);
   const warehouse = warehouseRequired(db, normalizeText(payload.warehouseCode, 20, "Warehouse code", true));
+  const currentStockByMaterialCode = getWarehouseCurrentStockMap(db, warehouse.code);
   let source = null;
   if (mode === "fromRequisition") {
     source = activeItems(db.requisitions).find((item) => item.orderNo === toTrimmed(payload.relatedRequisitionNo));
@@ -1095,9 +1274,10 @@ function validateStockOut(db, payload) {
   parseDateOnly(payload.outboundTime, "Outbound date");
   const hasPayloadLines = Array.isArray(payload.lines) && payload.lines.some((line) => toTrimmed(line?.materialCode));
   const lines = source && !hasPayloadLines ? source.lines : payload.lines;
+
   return {
     mode,
-    outboundType: normalizeText(payload.outboundType || (mode === "fromRequisition" ? "参照请领" : mode === "fromStockIn" ? "参照入库" : ""), 30, "Outbound type", true),
+    outboundType: normalizeText(normalizeOutboundTypeValue(payload.outboundType, mode), 30, "Outbound type", true),
     useDept: normalizeText(payload.useDept || source?.requestDept, 50, "Use department", true),
     useUser: normalizeText(payload.useUser || source?.requestUser || source?.receiver, 50, "Use user", true),
     warehouseCode: warehouse.code,
@@ -1105,12 +1285,13 @@ function validateStockOut(db, payload) {
     relatedRequisitionNo: normalizeText(payload.relatedRequisitionNo, 30, "Related requisition no"),
     relatedStockInNo: mode === "fromStockIn" ? normalizeText(payload.relatedStockInNo, 30, "Related stock-in no") : "",
     remark: normalizeText(payload.remark, 100, "Stock-out remark"),
-    lines: enrichInventoryChangeLines(lines, materialMap(db), "out"),
+    lines: enrichInventoryChangeLines(lines, materialMap(db), "out", { currentStockByMaterialCode }),
   };
 }
 
 function validateStockCheck(db, payload) {
-  warehouseRequired(db, normalizeText(payload.warehouseCode, 20, "Warehouse code", true));
+  const warehouse = warehouseRequired(db, normalizeText(payload.warehouseCode, 20, "Warehouse code", true));
+  const currentStockByMaterialCode = getWarehouseCurrentStockMap(db, warehouse.code);
   parseDateOnly(payload.checkDate, "Check date");
   return {
     mode: "manual",
@@ -1119,7 +1300,7 @@ function validateStockCheck(db, payload) {
     checkDate: toTrimmed(payload.checkDate),
     checker: activeUserRequired(db, normalizeText(payload.checker, 20, "Checker", true), "Checker"),
     remark: normalizeText(payload.remark, 100, "Check remark"),
-    lines: enrichStockCheckLines(payload.lines, materialMap(db)),
+    lines: enrichStockCheckLines(payload.lines, materialMap(db), currentStockByMaterialCode),
   };
 }
 
@@ -1137,10 +1318,11 @@ function validateReturnOrder(db, payload) {
     db,
     normalizeText(payload.warehouseCode || relatedStockIn?.warehouseCode, 20, "Warehouse code", true)
   );
+  const currentStockByMaterialCode = getWarehouseCurrentStockMap(db, warehouse.code);
   parseDateOnly(payload.returnDate, "Return date");
   const hasPayloadLines = Array.isArray(payload.lines) && payload.lines.some((line) => toTrimmed(line?.materialCode));
   const sourceLines = relatedStockIn && !hasPayloadLines ? relatedStockIn.lines : payload.lines;
-  const lines = enrichInventoryChangeLines(sourceLines, materialMap(db), "in").map((line) => {
+  const lines = enrichInventoryChangeLines(sourceLines, materialMap(db), "out", { currentStockByMaterialCode }).map((line) => {
     if (mode === "fromStockIn") {
       const sourceLine = (relatedStockIn.lines || []).find((item) => item.materialCode === line.materialCode);
       const returned = Number(sourceLine?.returnedQuantity || 0);
@@ -1167,7 +1349,8 @@ function validateReturnOrder(db, payload) {
 }
 
 function validateLossOrder(db, payload) {
-  warehouseRequired(db, normalizeText(payload.warehouseCode, 20, "Warehouse code", true));
+  const warehouse = warehouseRequired(db, normalizeText(payload.warehouseCode, 20, "Warehouse code", true));
+  const currentStockByMaterialCode = getWarehouseCurrentStockMap(db, warehouse.code);
   parseDateOnly(payload.lossDate, "Loss date");
   return {
     mode: "manual",
@@ -1177,12 +1360,13 @@ function validateLossOrder(db, payload) {
     lossPerson: normalizeText(payload.lossPerson, 20, "Loss person", true),
     reason: normalizeText(payload.reason, 100, "Loss reason", true),
     remark: normalizeText(payload.remark, 100, "Loss remark"),
-    lines: enrichInventoryChangeLines(payload.lines, materialMap(db), "out"),
+    lines: enrichInventoryChangeLines(payload.lines, materialMap(db), "out", { currentStockByMaterialCode }),
   };
 }
 
 function validateOverflowOrder(db, payload) {
-  warehouseRequired(db, normalizeText(payload.warehouseCode, 20, "Warehouse code", true));
+  const warehouse = warehouseRequired(db, normalizeText(payload.warehouseCode, 20, "Warehouse code", true));
+  const currentStockByMaterialCode = getWarehouseCurrentStockMap(db, warehouse.code);
   parseDateOnly(payload.overflowDate, "Overflow date");
   return {
     mode: "manual",
@@ -1192,7 +1376,7 @@ function validateOverflowOrder(db, payload) {
     overflowPerson: normalizeText(payload.overflowPerson, 20, "Overflow person", true),
     reason: normalizeText(payload.reason, 100, "Overflow reason", true),
     remark: normalizeText(payload.remark, 100, "Overflow remark"),
-    lines: enrichInventoryChangeLines(payload.lines, materialMap(db), "in"),
+    lines: enrichInventoryChangeLines(payload.lines, materialMap(db), "in", { currentStockByMaterialCode }),
   };
 }
 
@@ -1331,7 +1515,7 @@ function generateDownstreamOrders(db, requisition, actor) {
   }
   const routeResult = [];
   if (stockOutLines.length) {
-    const order = createStockOutOrderInternal(db, { mode: "fromRequisition", outboundType: "requisition", useDept: requisition.requestDept, useUser: requisition.requestUser, warehouseCode: requisition.parentWarehouse, outboundTime: todayText(), relatedRequisitionNo: requisition.orderNo, lines: stockOutLines, status: "draft" }, actor);
+    const order = createStockOutOrderInternal(db, { mode: "fromRequisition", outboundType: "参照请领", useDept: requisition.requestDept, useUser: requisition.requestUser, warehouseCode: requisition.parentWarehouse, outboundTime: todayText(), relatedRequisitionNo: requisition.orderNo, lines: stockOutLines, status: "draft" }, actor);
     routeResult.push({ type: "stockOut", orderNo: order.orderNo, status: order.status });
   }
   if (purchaseLines.length) {
@@ -1370,7 +1554,7 @@ function syncApprovedSideEffects(db, moduleKey, order, actor) {
   }
   if (moduleKey === "stockCheck") return applyStockCheckInventory(db, order, actor);
   if (moduleKey === "returnOrder") {
-    applyInventoryIn(db, order, actor, "returnOrder");
+    applyInventoryOut(db, order, actor, "returnOrder");
     if (order.relatedStockInNo) {
       const source = db.stockIns.find((item) => item.orderNo === order.relatedStockInNo && item.deleteFlag !== 1);
       if (source) {
@@ -1400,8 +1584,47 @@ function uncompletedBusinessSummary(db, month = "") {
   return result;
 }
 
-export async function getBusinessOverview() {
-  return getBusinessOverviewDirect();
+export async function getBusinessOverview(currentUser = null) {
+  const overview = await getBusinessOverviewDirect();
+  const db = await readBusinessDb();
+  const scopedWarehouses = filterWarehouseScopedRows(overview.warehouses || [], db, currentUser);
+  if (isSuperAdminUser(currentUser)) return overview;
+  return {
+    ...overview,
+    warehouses: scopedWarehouses,
+    stats: {
+      ...overview.stats,
+      stockInCount: filterWarehouseScopedRows(db.stockIns || [], db, currentUser).length,
+      stockOutCount: filterWarehouseScopedRows(db.stockOuts || [], db, currentUser).length,
+      stockCheckCount: filterWarehouseScopedRows(db.stockChecks || [], db, currentUser).length,
+      returnCount: filterWarehouseScopedRows(db.returnOrders || [], db, currentUser).length,
+      lossCount: filterWarehouseScopedRows(db.lossOrders || [], db, currentUser).length,
+      overflowCount: filterWarehouseScopedRows(db.overflowOrders || [], db, currentUser).length,
+      warningCount: filterWarehouseScopedRows(await listWarningRecordsDirect({}), db, currentUser).length,
+    },
+  };
+}
+
+export async function getCurrentStockQuantity(query = {}, currentUser = null) {
+  const materialCode = toTrimmed(query.materialCode);
+  const warehouseCode = toTrimmed(query.warehouseCode);
+  if (!materialCode) throw new HttpError(400, "Material code is required");
+  if (!warehouseCode) throw new HttpError(400, "Warehouse code is required");
+  const db = await readBusinessDb();
+  assertWarehouseDataAccess(db, currentUser, warehouseCode, "查看");
+  return {
+    materialCode,
+    warehouseCode,
+    currentQty: await getCurrentStockQtyDirect(materialCode, warehouseCode),
+  };
+}
+
+export async function listWarehouseStockMaterials(query = {}, currentUser = null) {
+  const warehouseCode = toTrimmed(query.warehouseCode);
+  if (!warehouseCode) throw new HttpError(400, "Warehouse code is required");
+  const db = await readBusinessDb();
+  assertWarehouseDataAccess(db, currentUser, warehouseCode, "查看");
+  return listWarehouseStockMaterialsDirect(warehouseCode);
 }
 
 export async function getModuleWorkflow(moduleKey) {
@@ -1764,11 +1987,11 @@ function buildBatchPreviewRows(moduleKey, rows = []) {
   }));
 }
 
-function buildSelectedPreviewTable(moduleKey, order = {}) {
+function buildSelectedPreviewTable(moduleKey, order = {}, limit = 8) {
   const columns = moduleKey === "stockCheck"
     ? ["物资", "规格", "账面数", "实盘数", "差异"]
     : ["物资", "规格", "数量", "单价", "金额"];
-  const rows = (order.lines || []).slice(0, 8).map((line, index) => ({
+  const rows = limitPrintRows(order.lines || [], limit).map((line, index) => ({
     key: `${order.id || order.orderNo || "selected-table"}-${index + 1}`,
     cells:
       moduleKey === "stockCheck"
@@ -1790,10 +2013,10 @@ function buildSelectedPreviewTable(moduleKey, order = {}) {
   return { columns, rows };
 }
 
-function buildBatchPreviewTable(moduleKey, rows = []) {
+function buildBatchPreviewTable(moduleKey, rows = [], limit = 8) {
   return {
     columns: ["单据号", "状态", "主体信息", "业务日期", "金额/摘要"],
-    rows: rows.slice(0, 8).map((item, index) => ({
+    rows: limitPrintRows(rows, limit).map((item, index) => ({
       key: item.id || item.orderNo || `preview-${index + 1}`,
       cells: [
         item.orderNo || "-",
@@ -1845,26 +2068,26 @@ function businessPrintColumns(moduleKey, scope) {
   if (scope === "selected") {
     return moduleKey === "stockCheck"
       ? [
-          { key: "materialName", label: "Material" },
-          { key: "specification", label: "Specification" },
-          { key: "bookQuantity", label: "Book quantity" },
-          { key: "actualQuantity", label: "Actual quantity" },
-          { key: "diffQuantity", label: "Difference" },
+          { key: "materialName", label: "物资" },
+          { key: "specification", label: "规格" },
+          { key: "bookQuantity", label: "账面数" },
+          { key: "actualQuantity", label: "实盘数" },
+          { key: "diffQuantity", label: "差异" },
         ]
       : [
-          { key: "materialName", label: "Material" },
-          { key: "specification", label: "Specification" },
-          { key: "quantity", label: "Quantity" },
-          { key: "unitPrice", label: "Unit price" },
-          { key: "amount", label: "Amount" },
+          { key: "materialName", label: "物资" },
+          { key: "specification", label: "规格" },
+          { key: "quantity", label: "数量" },
+          { key: "unitPrice", label: "单价" },
+          { key: "amount", label: "金额" },
         ];
   }
   return [
-    { key: "orderNo", label: "Order no" },
-    { key: "status", label: "Status" },
-    { key: "subject", label: "Subject" },
-    { key: "businessDate", label: "Business date" },
-    { key: "totalAmount", label: "Amount" },
+    { key: "orderNo", label: "单据号" },
+    { key: "status", label: "状态" },
+    { key: "subject", label: "主体信息" },
+    { key: "businessDate", label: "业务日期" },
+    { key: "totalAmount", label: "金额" },
   ];
 }
 
@@ -1877,6 +2100,10 @@ function businessPrintRows(moduleKey, order, rows, scope) {
   }));
 }
 
+function businessPrintableRowCount(scope, order, rows) {
+  return scope === "selected" ? (order?.lines || []).length : (rows || []).length;
+}
+
 function templateValueLabel(key, value) {
   if (key === "status") return STATUS_LABELS[value] || value || "-";
   if (key === "amount" || key === "totalAmount") return formatPreviewAmount(value);
@@ -1884,7 +2111,15 @@ function templateValueLabel(key, value) {
   return String(value);
 }
 
+function limitPrintRows(rows = [], limit = 8) {
+  return Number.isFinite(limit) ? rows.slice(0, limit) : rows;
+}
+
 function buildTemplateFields(moduleKey, payload, normalizedTemplate, order, rows) {
+  const scope = ["all", "currentPage", "selected"].includes(toTrimmed(payload.scope))
+    ? toTrimmed(payload.scope)
+    : "selected";
+  const printableRowCount = businessPrintableRowCount(scope, order, rows);
   const blocks = [
     ...normalizedTemplate.layout.header,
     ...normalizedTemplate.layout.summary,
@@ -1901,7 +2136,7 @@ function buildTemplateFields(moduleKey, payload, normalizedTemplate, order, rows
       } else if (block.key === "title") {
         value = normalizedTemplate.pageConfig?.pageTitle || MODULE_TEMPLATE_META[moduleKey]?.label || moduleKey;
       } else if (block.key === "summary") {
-        value = `${rows.length} rows`;
+        value = `${printableRowCount} rows`;
       } else if (block.key === "operator") {
         value = payload.operator || payload.actor || "system";
       } else if (block.key === "remark") {
@@ -1923,7 +2158,7 @@ function buildTemplateFields(moduleKey, payload, normalizedTemplate, order, rows
     });
 }
 
-function buildTemplateTable(moduleKey, normalizedTemplate, order, rows, scope, fallbackTable) {
+function buildTemplateTable(moduleKey, normalizedTemplate, order, rows, scope, fallbackTable, limit = 8) {
   const availableColumns = businessPrintColumns(moduleKey, scope);
   const availableByKey = new Map(availableColumns.map((column) => [column.key, column]));
   const selectedColumns = normalizedTemplate.layout.table
@@ -1939,7 +2174,7 @@ function buildTemplateTable(moduleKey, normalizedTemplate, order, rows, scope, f
   const sourceRows = businessPrintRows(moduleKey, order, rows, scope);
   return {
     columns: selectedColumns.map((column) => column.label),
-    rows: sourceRows.slice(0, 8).map((row, index) => ({
+    rows: limitPrintRows(sourceRows, limit).map((row, index) => ({
       key: row.id || row.materialCode || row.orderNo || `template-row-${index + 1}`,
       cells: selectedColumns.map((column) => templateValueLabel(column.key, row?.[column.key])),
     })),
@@ -1958,6 +2193,7 @@ function buildBusinessPrintPreview(moduleKey, payload, template, order, rows) {
   const hasTemplateContent = Boolean(template.content && (template.content.version || template.content.layout || template.content.blocks));
   const templateFields = buildTemplateFields(moduleKey, payload, normalizedTemplate, order, rows);
   const templateTable = buildTemplateTable(moduleKey, normalizedTemplate, order, rows, scope, previewTable);
+  const printableRowCount = businessPrintableRowCount(scope, order, rows);
 
   return {
     title: normalizedTemplate.pageConfig?.pageTitle || `${moduleLabel}打印预览`,
@@ -1976,15 +2212,55 @@ function buildBusinessPrintPreview(moduleKey, payload, template, order, rows) {
       { label: "业务模块", value: moduleLabel },
       { label: "打印范围", value: printScopeLabel(scope) },
       { label: "单据编号", value: order?.orderNo || "批量单据" },
-      { label: "记录数", value: String(rows.length) },
+      { label: "记录数", value: String(printableRowCount) },
     ],
     rows: previewRows,
     footer: normalizedTemplate.pageConfig?.footerNote || "当前预览基于真实业务数据生成，可继续打印或返回调整参数。",
     watermark: normalizedTemplate.pageConfig?.watermark || "",
     table: hasTemplateContent ? templateTable : previewTable,
     summary: {
-      totalRows: rows.length,
+      totalRows: printableRowCount,
       generatedAt,
+    },
+  };
+}
+
+function buildBusinessPrintDocument(moduleKey, payload, template, order, rows, preview) {
+  const scope = ["all", "currentPage", "selected"].includes(toTrimmed(payload.scope))
+    ? toTrimmed(payload.scope)
+    : "selected";
+  const normalizedTemplate = normalizeBusinessTemplateContent(template.content || {});
+  const hasTemplateContent = Boolean(template.content && (template.content.version || template.content.layout || template.content.blocks));
+  const fallbackTable = scope === "selected"
+    ? buildSelectedPreviewTable(moduleKey, order, Number.POSITIVE_INFINITY)
+    : buildBatchPreviewTable(moduleKey, rows, Number.POSITIVE_INFINITY);
+  const templateTable = buildTemplateTable(
+    moduleKey,
+    normalizedTemplate,
+    order,
+    rows,
+    scope,
+    fallbackTable,
+    Number.POSITIVE_INFINITY
+  );
+  const printableRowCount = businessPrintableRowCount(scope, order, rows);
+
+  return {
+    title: normalizedTemplate.pageConfig?.pageTitle || `${MODULE_TEMPLATE_META[moduleKey]?.label || moduleKey}打印文档`,
+    subtitle: scope === "selected" ? "完整打印当前业务单据明细。" : `完整打印 ${rows.length} 条业务数据。`,
+    templateName: template.name,
+    generatedAt: preview.generatedAt,
+    paperSize: preview.paperSize,
+    orientation: preview.orientation,
+    margin: preview.margin,
+    fields: preview.fields,
+    footer: preview.footer,
+    watermark: preview.watermark,
+    table: hasTemplateContent ? templateTable : fallbackTable,
+    summary: {
+      ...(preview.summary || {}),
+      totalRows: printableRowCount,
+      generatedAt: preview.generatedAt,
     },
   };
 }
@@ -1995,10 +2271,12 @@ export async function printOrders(moduleKey, payload = {}) {
   const templates = await getPrintTemplates(moduleKey);
   const templateKey = toTrimmed(payload.templateKey);
   const templateId = toTrimmed(payload.templateId);
-  const template =
-    templates.find((item) => templateKey && item.key === templateKey) ||
-    templates.find((item) => templateId && (String(item.id || "") === templateId || item.key === templateId)) ||
-    templates[0];
+  const useSystemDefault = Boolean(payload.useSystemDefault);
+  const template = useSystemDefault
+    ? templates.find((item) => item.scope === "system") || templates[0]
+    : templates.find((item) => templateKey && item.key === templateKey) ||
+      templates.find((item) => templateId && (String(item.id || "") === templateId || item.key === templateId)) ||
+      templates[0];
   if (!template) throw new HttpError(400, "打印模板不存在");
   const orientation = ["portrait", "landscape"].includes(toTrimmed(payload.orientation))
     ? toTrimmed(payload.orientation)
@@ -2020,11 +2298,17 @@ export async function printOrders(moduleKey, payload = {}) {
     order = activeItems(orders).find((item) => Number(item.id) === Number(payload.orderId));
     if (!order) throw new HttpError(404, "所选单据不存在");
   }
+  const currentPageOrderIds = parseIdList(payload.orderIds || payload.ids)
+    .map((id) => Number(id))
+    .filter((id) => Number.isFinite(id));
+  const currentPageOrderIdSet = new Set(currentPageOrderIds);
   const rows = scope === "selected"
     ? (order ? [order] : [])
-    : scope === "currentPage" && Array.isArray(payload.orderIds) && payload.orderIds.length
-      ? activeItems(orders).filter((item) => payload.orderIds.map((id) => Number(id)).includes(Number(item.id)))
+    : scope === "currentPage" && currentPageOrderIdSet.size
+      ? activeItems(orders).filter((item) => currentPageOrderIdSet.has(Number(item.id)))
       : activeItems(orders);
+  const preview = buildBusinessPrintPreview(moduleKey, { ...payload, paperSize, orientation, margin, scope }, template, order, rows);
+  const printableRowCount = businessPrintableRowCount(scope, order, rows);
   return {
     moduleKey,
     templateKey: template.key,
@@ -2034,10 +2318,18 @@ export async function printOrders(moduleKey, payload = {}) {
     margin,
     scope,
     action,
-    rowCount: rows.length,
+    rowCount: printableRowCount,
     orderId: order?.id || null,
     orderNo: order?.orderNo || "",
-    preview: buildBusinessPrintPreview(moduleKey, { ...payload, paperSize, orientation, margin, scope }, template, order, rows),
+    preview,
+    printDocument: buildBusinessPrintDocument(
+      moduleKey,
+      { ...payload, paperSize, orientation, margin, scope },
+      template,
+      order,
+      rows,
+      preview
+    ),
     printable: true,
     generatedAt: nowISO(),
   };
@@ -2057,54 +2349,109 @@ export async function downloadTemplate(moduleKey, query = {}) {
   });
 }
 
-export async function getBusinessLogs() {
-  return getBusinessLogsDirect();
+export async function getBusinessLogs(currentUser = null) {
+  if (isSuperAdminUser(currentUser)) return getBusinessLogsDirect();
+  const db = await readBusinessDb();
+  return filterWarehouseScopedLogs(db.logs || [], db, currentUser)
+    .sort((a, b) => new Date(b.operateTime || 0).getTime() - new Date(a.operateTime || 0).getTime())
+    .slice(0, 200);
 }
 
-export async function listWarningConfigs() {
-  return listWarningConfigsDirect();
+export async function listWarningConfigs(currentUser = null) {
+  const db = await readBusinessDb();
+  return filterWarehouseScopedRows(await listWarningConfigsDirect(), db, currentUser);
 }
 
-export async function saveWarningConfig(payload) {
+export async function saveWarningConfig(payload, currentUser = null) {
+  const db = await readBusinessDb();
+  assertWarehouseDataAccess(db, currentUser, payload.warehouseCode, "维护");
   return saveWarningConfigDirect(payload);
 }
 
-export async function deleteWarningConfig(id) {
+export async function deleteWarningConfig(id, currentUser = null) {
+  const db = await readBusinessDb();
+  const row = (await listWarningConfigsDirect()).find((item) => Number(item.id) === Number(id));
+  if (!row) throw new HttpError(404, "预警配置不存在");
+  assertWarehouseDataAccess(db, currentUser, row.warehouseCode, "删除");
   return deleteWarningConfigDirect(id);
 }
 
-export async function runWarningScan(options = {}) {
-  return runWarningScanDirect(options);
+export async function runWarningScan(options = {}, currentUser = null) {
+  const db = await readBusinessDb();
+  const scopedCodes = warehouseDataScope(db, currentUser);
+  if (scopedCodes === null) return runWarningScanDirect(options);
+  if (!scopedCodes.size) {
+    throw new HttpError(403, "当前账号未配置负责库房，无法执行预警扫描");
+  }
+  return runWarningScanDirect({ ...options, warehouseCodes: Array.from(scopedCodes) });
 }
 
-export async function listWarningRecords(query = {}) {
-  return listWarningRecordsDirect(query);
+export async function listWarningRecords(query = {}, currentUser = null) {
+  const db = await readBusinessDb();
+  return filterWarehouseScopedRows(await listWarningRecordsDirect(query), db, currentUser);
 }
 
-export async function handleWarningRecord(id, payload = {}) {
+export async function handleWarningRecord(id, payload = {}, currentUser = null) {
+  const db = await readBusinessDb();
+  const row = (await listWarningRecordsDirect({})).find((item) => Number(item.id) === Number(id));
+  if (!row) throw new HttpError(404, "预警记录不存在");
+  assertWarehouseDataAccess(db, currentUser, row.warehouseCode, "处理");
   return handleWarningRecordDirect(id, payload);
 }
 
-export async function deleteWarningRecord(id) {
+export async function deleteWarningRecord(id, currentUser = null) {
+  const db = await readBusinessDb();
+  const row = (await listWarningRecordsDirect({})).find((item) => Number(item.id) === Number(id));
+  if (!row) throw new HttpError(404, "预警记录不存在");
+  assertWarehouseDataAccess(db, currentUser, row.warehouseCode, "删除");
   return deleteWarningRecordDirect(id);
 }
 
-export async function runOneClickCheck(payload = {}) {
-  return runOneClickCheckDirect(payload);
+export async function runOneClickCheck(payload = {}, currentUser = null) {
+  const db = await readBusinessDb();
+  const scopedCodes = warehouseDataScope(db, currentUser);
+  let scopedPayload = { ...payload };
+  if (scopedCodes !== null) {
+    if (scopedPayload.scope === "all") {
+      if (scopedCodes.size !== 1) {
+        throw new HttpError(403, "当前账号需选择负责库房后再执行核查");
+      }
+      scopedPayload = { ...scopedPayload, scope: "warehouse", warehouseCode: Array.from(scopedCodes)[0] };
+    } else {
+      assertWarehouseDataAccess(db, currentUser, scopedPayload.warehouseCode, "核查");
+    }
+  }
+  return runOneClickCheckDirect(scopedPayload);
 }
 
-export async function listCheckReports() {
-  return listCheckReportsDirect();
+export async function listCheckReports(currentUser = null) {
+  const db = await readBusinessDb();
+  return filterWarehouseScopedRows(await listCheckReportsDirect(), db, currentUser, { excludeGlobal: true });
 }
 
 export async function runMonthlyAction(payload = {}, currentUser = null) {
+  const db = await readBusinessDb();
+  assertWarehouseDataAccess(db, currentUser, payload.warehouseCode, "执行月结操作");
   return runMonthlyActionDirect(payload, currentUser);
 }
 
-export async function listMonthlyRecords() {
-  return listMonthlyRecordsDirect();
+export async function listMonthlyRecords(currentUser = null) {
+  const db = await readBusinessDb();
+  return filterWarehouseScopedRows(await listMonthlyRecordsDirect(), db, currentUser);
 }
 
-export async function downloadMonthlyReport(id) {
+export async function getMonthlyReportPreview(id, currentUser = null) {
+  const db = await readBusinessDb();
+  const row = (await listMonthlyRecordsDirect()).find((item) => Number(item.id) === Number(id));
+  if (!row) throw new HttpError(404, "月结记录不存在");
+  assertWarehouseDataAccess(db, currentUser, row.warehouseCode, "查看");
+  return getMonthlyReportPreviewDirect(id);
+}
+
+export async function downloadMonthlyReport(id, currentUser = null) {
+  const db = await readBusinessDb();
+  const row = (await listMonthlyRecordsDirect()).find((item) => Number(item.id) === Number(id));
+  if (!row) throw new HttpError(404, "月结记录不存在");
+  assertWarehouseDataAccess(db, currentUser, row.warehouseCode, "下载");
   return downloadMonthlyReportDirect(id);
 }

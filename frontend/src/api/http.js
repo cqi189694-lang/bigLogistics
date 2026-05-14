@@ -56,6 +56,7 @@ const INCLUDE_ERROR_MESSAGES = [
   ["warehouse is already sealed", "该库房已暂封"],
   ["warehouse is not sealed", "该库房未暂封，无需解封"],
   ["unfinished business records", "存在未完成或异常业务，请先处理后再操作"],
+  ["workflow for", "审批流程未配置，请先配置审批流程"],
   ["only super admin can reverse monthly close", "仅超级管理员可反月结"],
   ["only a closed month can be reversed", "仅正式月结月份可反月结"],
   ["no monthly close record can be reversed", "没有可反月结的月结记录"],

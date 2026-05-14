@@ -30,6 +30,7 @@ function nowISO() {
 
 const REPORT_EXPORT_LIMIT = 100000;
 const reportExportRateBuckets = new Map();
+const INVENTORY_COMPLETED_STATUSES = new Set(["approved", "completed", "success", "closed", "已审核", "已完成", "已关闭"]);
 
 function normalizeExportFormat(format) {
   return String(format || "").trim().toLowerCase() === "pdf" ? "pdf" : "excel";
@@ -45,6 +46,11 @@ function safeFileNamePart(value) {
     .replace(/[\\/:*?"<>|]/g, "_")
     .replace(/\s+/g, "")
     || "report";
+}
+
+function round2(value) {
+  const number = Number(value || 0);
+  return Number.isFinite(number) ? Math.round(number * 100) / 100 : 0;
 }
 
 function reportExportFileName(data, format) {
@@ -66,11 +72,26 @@ function assertReportExportAllowed(operator) {
   reportExportRateBuckets.set(key, recent);
 }
 
+function reportUserId(payload = {}) {
+  return payload.currentUser?.id || payload.userId || "default";
+}
+
+function reportOperator(payload = {}) {
+  return payload.currentUser?.username || payload.operator || payload.userId || "admin";
+}
+
 function reportExportRowKey(row = {}, index = 0, reportType = "") {
+  const compositeKey = [
+    row.warehouseCode,
+    row.materialCode || row.code,
+    row.month,
+    row.operateTime || row.operateDate,
+  ].filter(Boolean).join("::");
   return String(
     row.id ||
     row.orderNo ||
     row.relatedOrderId ||
+    compositeKey ||
     row.materialCode ||
     row.code ||
     row.month ||
@@ -628,28 +649,13 @@ function filterByTime(items, fieldName, range) {
 }
 
 function filterByKeyword(items, filters = {}) {
-  const warehouses = Array.isArray(filters.warehouse)
-    ? filters.warehouse
-    : filters.warehouse
-      ? [filters.warehouse]
-      : [];
-  const materials = Array.isArray(filters.material)
-    ? filters.material
-    : filters.material
-      ? [filters.material]
-      : [];
-  const normalizedWarehouses = warehouses
-    .map((item) => String(item || "").trim().toLowerCase())
-    .filter(Boolean);
-  const normalizedMaterials = materials
-    .map((item) => String(item || "").trim().toLowerCase())
-    .filter(Boolean);
+  const normalizedWarehouses = normalizeReportFilterValues(filters.warehouse);
+  const normalizedMaterials = normalizeReportFilterValues(filters.material);
   return items.filter((item) => {
-    const text = JSON.stringify(item).toLowerCase();
-    if (normalizedWarehouses.length && !normalizedWarehouses.some((keyword) => text.includes(keyword))) {
+    if (normalizedWarehouses.length && !matchesReportFieldValues(collectWarehouseValues(item), normalizedWarehouses)) {
       return false;
     }
-    if (normalizedMaterials.length && !normalizedMaterials.some((keyword) => text.includes(keyword))) {
+    if (normalizedMaterials.length && !matchesReportFieldValues(collectMaterialValues(item), normalizedMaterials)) {
       return false;
     }
     return true;
@@ -658,6 +664,64 @@ function filterByKeyword(items, filters = {}) {
 
 function normalizeReportFilterText(value) {
   return String(value || "").trim().toLowerCase();
+}
+
+function normalizeReportFilterValues(value) {
+  const values = Array.isArray(value) ? value : value ? [value] : [];
+  return values.map((item) => normalizeReportFilterText(item)).filter(Boolean);
+}
+
+function compactReportValues(values) {
+  return values
+    .flat()
+    .map((item) => String(item ?? "").trim())
+    .filter(Boolean);
+}
+
+function matchesReportFieldValues(values, filters) {
+  const normalizedValues = compactReportValues(values).map((item) => item.toLowerCase());
+  if (!normalizedValues.length) return false;
+  return filters.some((filter) =>
+    normalizedValues.some((value) => value === filter || value.includes(filter))
+  );
+}
+
+function collectWarehouseValues(item = {}) {
+  const values = compactReportValues([
+    item.warehouseCode,
+    item.warehouseName,
+    item.parentWarehouse,
+    item.parentWarehouseCode,
+    item.parentWarehouseName,
+  ]);
+  if (Array.isArray(item.lines)) {
+    item.lines.forEach((line) => {
+      values.push(...compactReportValues([
+        line?.warehouseCode,
+        line?.warehouseName,
+        line?.parentWarehouseCode,
+      ]));
+    });
+  }
+  return values;
+}
+
+function collectMaterialValues(item = {}) {
+  const values = compactReportValues([
+    item.code,
+    item.name,
+    item.materialCode,
+    item.materialName,
+  ]);
+  if (Array.isArray(item.lines)) {
+    item.lines.forEach((line) => {
+      values.push(...compactReportValues([
+        line?.materialCode,
+        line?.materialName,
+      ]));
+    });
+  }
+  return values;
 }
 
 function collectMaterialCodes(item = {}) {
@@ -672,18 +736,9 @@ function collectMaterialCodes(item = {}) {
   return Array.from(codes);
 }
 
-function matchesMaterialInventoryStatus(item, expected) {
-  if (!expected) return true;
-  if (expected === "locked") return Number(item.enabled) !== 1;
-  if (expected === "warning") return Number(item.stockQty || 0) <= 0;
-  if (expected === "normal") return Number(item.enabled) === 1 && Number(item.stockQty || 0) > 0;
-  return true;
-}
-
 function buildMaterialCodeSet(materials, filters = {}) {
   const materialCategory = normalizeReportFilterText(filters.materialCategory);
-  const inventoryStatus = normalizeReportFilterText(filters.inventoryStatus);
-  if (!materialCategory && !inventoryStatus) return null;
+  if (!materialCategory) return null;
 
   const categoryAliases = {
     medicine: new Set(["medicine", "药品"]),
@@ -699,7 +754,7 @@ function buildMaterialCodeSet(materials, filters = {}) {
         return false;
       }
     }
-    return matchesMaterialInventoryStatus(item, inventoryStatus);
+    return true;
   });
 
   return new Set(
@@ -707,6 +762,71 @@ function buildMaterialCodeSet(materials, filters = {}) {
       .map((item) => String(item.code || item.materialCode || ""))
       .filter(Boolean)
   );
+}
+
+function isInventoryCompletedStatus(status) {
+  const normalized = normalizeReportFilterText(status);
+  return INVENTORY_COMPLETED_STATUSES.has(normalized) || INVENTORY_COMPLETED_STATUSES.has(String(status || ""));
+}
+
+function stockBucketKey(materialCode, warehouseCode) {
+  return `${warehouseCode || ""}::${materialCode || ""}`;
+}
+
+function addStockBucket(map, materialCode, warehouseCode, quantityDelta, amountDelta = 0) {
+  if (!materialCode || !warehouseCode) return;
+  const key = stockBucketKey(materialCode, warehouseCode);
+  const current = map.get(key) || { materialCode, warehouseCode, stockQty: 0, stockAmount: 0 };
+  current.stockQty = round2(current.stockQty + Number(quantityDelta || 0));
+  current.stockAmount = round2(current.stockAmount + Number(amountDelta || 0));
+  map.set(key, current);
+}
+
+function buildWarehouseInventoryMap(business = {}, materials = []) {
+  const materialPriceMap = new Map(
+    (materials || []).map((item) => [String(item.code || item.materialCode || ""), Number(item.price || item.referencePrice || 0)])
+  );
+  const stockMap = new Map();
+
+  for (const row of business.inventoryOpenings || []) {
+    if (row.deleteFlag === 1 || !isInventoryCompletedStatus(row.bizStatus ?? row.auditStatus ?? row.audit_status)) continue;
+    const materialCode = row.materialCode || row.material_code;
+    const warehouseCode = row.warehouseCode || row.warehouse_code;
+    const openingQty = Number(row.openingQty ?? row.opening_qty ?? 0);
+    addStockBucket(stockMap, materialCode, warehouseCode, openingQty, openingQty * Number(materialPriceMap.get(String(materialCode)) || 0));
+  }
+
+  const movements = [
+    { rows: business.stockIns || [], statusKey: "status", sign: 1 },
+    { rows: business.stockOuts || [], statusKey: "status", sign: -1 },
+    { rows: business.returnOrders || [], statusKey: "status", sign: -1 },
+    { rows: business.lossOrders || [], statusKey: "status", sign: -1 },
+    { rows: business.overflowOrders || [], statusKey: "status", sign: 1 },
+  ];
+
+  for (const movement of movements) {
+    for (const order of movement.rows) {
+      if (order.deleteFlag === 1 || !isInventoryCompletedStatus(order[movement.statusKey])) continue;
+      for (const line of order.lines || []) {
+        addStockBucket(
+          stockMap,
+          line.materialCode,
+          order.warehouseCode,
+          movement.sign * Number(line.quantity || 0),
+          movement.sign * Number(line.amount || 0)
+        );
+      }
+    }
+  }
+
+  for (const order of business.stockChecks || []) {
+    if (order.deleteFlag === 1 || !isInventoryCompletedStatus(order.status)) continue;
+    for (const line of order.lines || []) {
+      addStockBucket(stockMap, line.materialCode, order.warehouseCode, Number(line.diffQuantity || 0), Number(line.diffAmount || 0));
+    }
+  }
+
+  return stockMap;
 }
 
 function filterReportItems(items, filters = {}, options = {}) {
@@ -752,6 +872,33 @@ function filterReportItems(items, filters = {}, options = {}) {
   });
 }
 
+function isSuperAdminUser(currentUser = null) {
+  return Boolean(currentUser?.roles?.some((role) => Number(role.id) === 1));
+}
+
+function applyReportDataScope(filters = {}, business = {}, currentUser = null) {
+  if (!currentUser || isSuperAdminUser(currentUser)) return filters;
+
+  const managedWarehouses = (business.warehouses || [])
+    .filter((item) => Number(item.enabled ?? item.status ?? 1) === 1)
+    .filter((item) => Number(item.manager) === Number(currentUser.id));
+  if (!managedWarehouses.length) {
+    return { ...filters, warehouse: ["__no_accessible_warehouse__"] };
+  }
+
+  const requested = normalizeReportFilterValues(filters.warehouse);
+  const scopedWarehouses = requested.length
+    ? managedWarehouses.filter((item) => matchesReportFieldValues([item.code, item.name], requested))
+    : managedWarehouses;
+
+  return {
+    ...filters,
+    warehouse: scopedWarehouses.length
+      ? scopedWarehouses.map((item) => item.code)
+      : ["__no_accessible_warehouse__"],
+  };
+}
+
 function toRowsFromMap(map, columns) {
   return Array.from(map.values()).map((row) => {
     const result = {};
@@ -760,13 +907,25 @@ function toRowsFromMap(map, columns) {
   });
 }
 
-function buildPsiMonthly(stockIns, stockOuts, materials, range) {
+function buildPsiMonthly(stockIns, stockOuts, materials, range, warehouses = [], warehouseInventoryMap = new Map()) {
   const bucket = new Map();
+  const warehouseNameMap = new Map((warehouses || []).map((item) => [item.code, item.name]));
   for (const order of filterByTime(stockIns, "inboundTime", range)) {
     for (const line of order.lines || []) {
       const month = String(order.inboundTime || order.createTime || "").slice(0, 7);
-      const key = `${month}::${line.materialCode}`;
-      const current = bucket.get(key) || { month, materialCode: line.materialCode, materialName: line.materialName, stockInQty: 0, stockInAmount: 0, stockOutQty: 0, stockOutAmount: 0 };
+      const warehouseCode = order.warehouseCode || "";
+      const key = `${month}::${warehouseCode}::${line.materialCode}`;
+      const current = bucket.get(key) || {
+        month,
+        materialCode: line.materialCode,
+        materialName: line.materialName,
+        warehouseCode,
+        warehouseName: warehouseNameMap.get(warehouseCode) || "",
+        stockInQty: 0,
+        stockInAmount: 0,
+        stockOutQty: 0,
+        stockOutAmount: 0,
+      };
       current.stockInQty += Number(line.quantity || 0);
       current.stockInAmount += Number(line.amount || 0);
       bucket.set(key, current);
@@ -775,8 +934,19 @@ function buildPsiMonthly(stockIns, stockOuts, materials, range) {
   for (const order of filterByTime(stockOuts, "outboundTime", range)) {
     for (const line of order.lines || []) {
       const month = String(order.outboundTime || order.createTime || "").slice(0, 7);
-      const key = `${month}::${line.materialCode}`;
-      const current = bucket.get(key) || { month, materialCode: line.materialCode, materialName: line.materialName, stockInQty: 0, stockInAmount: 0, stockOutQty: 0, stockOutAmount: 0 };
+      const warehouseCode = order.warehouseCode || "";
+      const key = `${month}::${warehouseCode}::${line.materialCode}`;
+      const current = bucket.get(key) || {
+        month,
+        materialCode: line.materialCode,
+        materialName: line.materialName,
+        warehouseCode,
+        warehouseName: warehouseNameMap.get(warehouseCode) || "",
+        stockInQty: 0,
+        stockInAmount: 0,
+        stockOutQty: 0,
+        stockOutAmount: 0,
+      };
       current.stockOutQty += Number(line.quantity || 0);
       current.stockOutAmount += Number(line.amount || 0);
       bucket.set(key, current);
@@ -786,16 +956,19 @@ function buildPsiMonthly(stockIns, stockOuts, materials, range) {
     { key: "month" },
     { key: "materialCode" },
     { key: "materialName" },
+    { key: "warehouseCode" },
+    { key: "warehouseName" },
     { key: "stockInQty" },
     { key: "stockInAmount" },
     { key: "stockOutQty" },
     { key: "stockOutAmount" }
   ]).map((row) => {
     const material = materials.find((item) => item.code === row.materialCode);
+    const warehouseStock = warehouseInventoryMap.get(stockBucketKey(row.materialCode, row.warehouseCode));
     return {
       ...row,
-      endingQty: Number(material?.stockQty || 0),
-      endingAmount: Number(material?.stockAmount || 0)
+      endingQty: warehouseStock ? Number(warehouseStock.stockQty || 0) : Number(material?.stockQty || 0),
+      endingAmount: warehouseStock ? Number(warehouseStock.stockAmount || 0) : Number(material?.stockAmount || 0)
     };
   });
   return {
@@ -803,6 +976,8 @@ function buildPsiMonthly(stockIns, stockOuts, materials, range) {
       { key: "month", label: "月份" },
       { key: "materialCode", label: "物资编码" },
       { key: "materialName", label: "物资名称" },
+      { key: "warehouseCode", label: "库房编码" },
+      { key: "warehouseName", label: "库房名称" },
       { key: "stockInQty", label: "入库数量" },
       { key: "stockInAmount", label: "入库金额" },
       { key: "stockOutQty", label: "出库数量" },
@@ -843,24 +1018,80 @@ function buildHeaderSummary(items, dateField, keyLabel) {
   };
 }
 
-function buildCurrentInventory(materials) {
+function activeWarehouses(warehouses = [], filters = {}) {
+  const warehouseFilters = normalizeReportFilterValues(filters.warehouse);
+  const rows = (warehouses || [])
+    .filter((item) => Number(item.enabled ?? item.status ?? 1) === 1)
+    .filter((item) => {
+      if (!warehouseFilters.length) return true;
+      return matchesReportFieldValues([item.code, item.name], warehouseFilters);
+    })
+    .map((item) => ({ code: item.code || "", name: item.name || "" }));
+  if (rows.length || warehouseFilters.length) return rows;
+  return [{ code: "", name: "" }];
+}
+
+function warningConfigFor(warningConfigs = [], materialCode, warehouseCode) {
+  return (warningConfigs || []).find((item) => {
+    if (Number(item.deleteFlag || 0) === 1) return false;
+    if (Number(item.isValid ?? item.is_valid ?? 1) !== 1) return false;
+    return String(item.materialCode || item.material_code || "") === String(materialCode || "") &&
+      String(item.warehouseCode || item.warehouse_code || "") === String(warehouseCode || "");
+  }) || null;
+}
+
+function inventoryStatusForQuantity(quantity, config) {
+  if (config) {
+    const minQty = Number(config.minQty ?? config.minStock ?? config.min_stock ?? 0);
+    const maxQty = Number(config.maxQty ?? config.maxStock ?? config.max_stock ?? 0);
+    if (Number.isFinite(minQty) && quantity <= minQty) return "shortage";
+    if (Number.isFinite(maxQty) && maxQty > 0 && quantity >= maxQty) return "excess";
+  }
+  return quantity < 0 ? "shortage" : "normal";
+}
+
+function buildCurrentInventory(materials, business = {}, filters = {}, warehouseInventoryMap = new Map()) {
+  const expectedStatus = normalizeReportFilterText(filters.inventoryStatus);
+  const warehouses = activeWarehouses(business.warehouses || [], filters);
+  const rows = [];
+  for (const warehouse of warehouses) {
+    for (const item of materials) {
+      const config = warningConfigFor(business.warningConfigs || [], item.code, warehouse.code);
+      const warehouseStock = warehouseInventoryMap.get(stockBucketKey(item.code, warehouse.code));
+      const stockQty = Number(warehouseStock?.stockQty || 0);
+      const stockAmount = Number(warehouseStock?.stockAmount ?? stockQty * Number(item.price || 0));
+      const inventoryStatus = inventoryStatusForQuantity(stockQty, config);
+      if (expectedStatus && inventoryStatus !== expectedStatus) continue;
+      rows.push({
+        code: item.code,
+        name: item.name,
+        warehouseCode: warehouse.code,
+        warehouseName: warehouse.name,
+        specification: item.specification,
+        unit: item.unit,
+        stockQty,
+        stockAmount,
+        minQty: config ? Number(config.minQty ?? config.minStock ?? config.min_stock ?? 0) : "",
+        maxQty: config ? Number(config.maxQty ?? config.maxStock ?? config.max_stock ?? 0) : "",
+        inventoryStatus,
+      });
+    }
+  }
   return {
     columns: [
       { key: "code", label: "物资编码" },
       { key: "name", label: "物资名称" },
+      { key: "warehouseCode", label: "库房编码" },
+      { key: "warehouseName", label: "库房名称" },
       { key: "specification", label: "规格型号" },
       { key: "unit", label: "单位" },
       { key: "stockQty", label: "现存量" },
-      { key: "stockAmount", label: "现存金额" }
+      { key: "stockAmount", label: "现存金额" },
+      { key: "minQty", label: "最低库存" },
+      { key: "maxQty", label: "最高库存" },
+      { key: "inventoryStatus", label: "库存状态" }
     ],
-    rows: materials.map((item) => ({
-      code: item.code,
-      name: item.name,
-      specification: item.specification,
-      unit: item.unit,
-      stockQty: item.stockQty,
-      stockAmount: item.stockAmount
-    }))
+    rows
   };
 }
 
@@ -871,6 +1102,7 @@ function buildInventoryLedger(changeLogs, materials, range) {
       { key: "operateTime", label: "操作时间" },
       { key: "materialCode", label: "物资编码" },
       { key: "materialName", label: "物资名称" },
+      { key: "warehouseCode", label: "库房编码" },
       { key: "changeType", label: "变动类型" },
       { key: "changeQuantity", label: "变动数量" },
       { key: "changeAmount", label: "变动金额" },
@@ -881,6 +1113,7 @@ function buildInventoryLedger(changeLogs, materials, range) {
       operateTime: item.operateTime,
       materialCode: item.materialCode,
       materialName: materialNameMap.get(item.materialCode) || item.materialCode,
+      warehouseCode: item.warehouseCode || "",
       changeType: item.changeType,
       changeQuantity: item.changeQuantity,
       changeAmount: item.changeAmount,
@@ -898,6 +1131,7 @@ function buildOrderDetailRows(orders, dateField, typeLabel, range) {
         orderNo: order.orderNo,
         orderType: typeLabel,
         operateDate: order[dateField] || order.createTime,
+        warehouseCode: order.warehouseCode || "",
         materialCode: line.materialCode,
         materialName: line.materialName,
         quantity: line.quantity,
@@ -924,13 +1158,15 @@ function summarizeReport(rows, columns) {
 
 async function buildReportDataset(payload = {}) {
   const reportType = payload.reportType || "inventory-current";
-  const filters = payload.filters || {};
-  const range = ensureDateRange(filters);
+  const sourceFilters = payload.filters || {};
   const business = await readBusinessDb();
+  const filters = applyReportDataScope(sourceFilters, business, payload.currentUser);
+  const range = ensureDateRange(filters);
   const materialCodeSet = buildMaterialCodeSet(business.materials || [], filters);
-  const materials = filterReportItems(filterByKeyword(business.materials || [], filters), filters, {
+  const materials = filterReportItems(filterByKeyword(business.materials || [], { ...filters, warehouse: [] }), filters, {
     materialCodeSet,
   });
+  const warehouseInventoryMap = buildWarehouseInventoryMap(business, business.materials || []);
   const purchaseOrders = filterReportItems(
     filterByKeyword((business.purchaseOrders || []).filter((item) => item.deleteFlag !== 1), filters),
     filters,
@@ -969,7 +1205,7 @@ async function buildReportDataset(payload = {}) {
 
   let dataset;
   if (reportType === "finance-psi") {
-    dataset = buildPsiMonthly(stockIns, stockOuts, materials, range);
+    dataset = buildPsiMonthly(stockIns, stockOuts, materials, range, business.warehouses || [], warehouseInventoryMap);
   } else if (reportType === "finance-stockin") {
     dataset = buildHeaderSummary(filterByTime(stockIns, "inboundTime", range), "inboundTime", "入库方式");
   } else if (reportType === "finance-stockout") {
@@ -1002,7 +1238,7 @@ async function buildReportDataset(payload = {}) {
       ]
     };
   } else if (reportType === "inventory-current") {
-    dataset = buildCurrentInventory(materials);
+    dataset = buildCurrentInventory(materials, business, filters, warehouseInventoryMap);
   } else if (reportType === "inventory-ledger") {
     dataset = buildInventoryLedger(logs, materials, range);
   } else if (reportType === "inventory-flow") {
@@ -1022,6 +1258,7 @@ async function buildReportDataset(payload = {}) {
         { key: "orderNo", label: "单据号" },
         { key: "orderType", label: "单据类型" },
         { key: "operateDate", label: "业务日期" },
+        { key: "warehouseCode", label: "库房编码" },
         { key: "materialCode", label: "物资编码" },
         { key: "materialName", label: "物资名称" },
         { key: "quantity", label: "数量" },
@@ -1266,7 +1503,11 @@ function buildReportPreviewRows(data) {
   }));
 }
 
-function buildPreviewTable(data, tableBlocks = []) {
+function limitPrintRows(rows = [], limit = 8) {
+  return Number.isFinite(limit) ? rows.slice(0, limit) : rows;
+}
+
+function buildPreviewTable(data, tableBlocks = [], limit = 8, columnLimit = 5) {
   const columnsByKey = new Map((data.columns || []).map((column) => [column.key, column]));
   const selectedColumns = tableBlocks
     .filter((block) => !block.hidden)
@@ -1278,8 +1519,9 @@ function buildPreviewTable(data, tableBlocks = []) {
         : null;
     })
     .filter(Boolean);
-  const columns = (selectedColumns.length ? selectedColumns : (data.columns || [])).slice(0, 5);
-  const rows = (data.rows || []).slice(0, 8).map((row, index) => ({
+  const sourceColumns = selectedColumns.length ? selectedColumns : (data.columns || []);
+  const columns = Number.isFinite(columnLimit) ? sourceColumns.slice(0, columnLimit) : sourceColumns;
+  const rows = limitPrintRows(data.rows || [], limit).map((row, index) => ({
     key: row.orderNo || row.materialCode || `preview-${index + 1}`,
     cells: columns.map((column) => {
       const value = row?.[column.key];
@@ -1289,6 +1531,27 @@ function buildPreviewTable(data, tableBlocks = []) {
   return {
     columns: columns.map((column) => column.label || column.key),
     rows,
+  };
+}
+
+function buildReportPrintDocument(data, payload, template, normalized, preview) {
+  return {
+    title: normalized.pageConfig?.pageTitle || `${reportPrintTitle(data.reportType)}打印文档`,
+    subtitle: `${reportPrintTitle(data.reportType)}完整打印文档`,
+    templateName: payload.templateName || template?.templateName || "系统默认模板",
+    generatedAt: preview.generatedAt,
+    paperSize: preview.paperSize,
+    orientation: preview.orientation,
+    margin: preview.margin,
+    fields: preview.fields,
+    footer: preview.footer,
+    watermark: preview.watermark,
+    table: buildPreviewTable(data, normalized.layout.table, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY),
+    summary: {
+      ...(data.summary || {}),
+      totalRows: data.summary?.totalRows ?? (data.rows || []).length,
+      generatedAt: data.summary?.generatedAt || preview.generatedAt,
+    },
   };
 }
 
@@ -1333,14 +1596,15 @@ function buildReportPreview(data, payload, template) {
 export async function queryReport(payload = {}) {
   const db = await readDb();
   const data = await buildReportDataset(payload);
-  const operator = payload.operator || payload.userId || "admin";
-  const prefKey = `${payload.userId || "default"}::${data.reportType}`;
+  const userId = reportUserId(payload);
+  const operator = reportOperator(payload);
+  const prefKey = `${userId}::${data.reportType}`;
   db.reportPreferences[prefKey] = {
     reportType: data.reportType,
     filters: data.filters,
     updateTime: nowISO()
   };
-  await saveDirectReportPreference(payload.userId || 0, data.reportType, data.filters);
+  await saveDirectReportPreference(userId, data.reportType, data.filters);
   logReportAction(db, "query", data.reportType, {
     filters: data.filters,
     operator,
@@ -1361,7 +1625,7 @@ export async function exportReport(payload = {}) {
   const db = await readDb();
   const data = await buildReportDataset(payload);
   const format = normalizeExportFormat(payload.format);
-  const operator = payload.operator || payload.userId || "admin";
+  const operator = reportOperator(payload);
   assertReportExportAllowed(operator);
   const file = buildReportExportFile(data, { ...payload, format });
   const detail = {
@@ -1387,10 +1651,14 @@ async function buildReportPrintResult(payload = {}, { logPrintAction = true } = 
   const data = await buildReportDataset(payload);
   const directTemplates = await listDirectModuleTemplates("report-center");
   const templates = directTemplates || (db.templates["report-center"] || []).filter((item) => item.deleteFlag !== 1);
-  const template = templates.find((item) => Number(item.id) === Number(payload.templateId)) || templates.find((item) => item.isDefault === 1) || null;
+  const template = payload.useSystemDefault
+    ? null
+    : templates.find((item) => Number(item.id) === Number(payload.templateId)) || templates.find((item) => item.isDefault === 1) || null;
   const preview = buildReportPreview(data, payload, template);
+  const normalizedTemplate = normalizeReportTemplateContent(payload.templateContent || template?.content || {});
+  const printDocument = buildReportPrintDocument(data, payload, template, normalizedTemplate, preview);
   if (logPrintAction) {
-    const operator = payload.operator || payload.userId || "admin";
+    const operator = reportOperator(payload);
     logReportAction(db, "print", data.reportType, {
       templateId: template?.id || null,
       operator,
@@ -1412,6 +1680,7 @@ async function buildReportPrintResult(payload = {}, { logPrintAction = true } = 
     printedAt: nowISO(),
     template,
     preview,
+    printDocument,
   };
 }
 

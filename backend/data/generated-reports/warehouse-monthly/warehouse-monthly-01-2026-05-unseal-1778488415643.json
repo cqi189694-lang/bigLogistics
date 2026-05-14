@@ -1,0 +1,96 @@
+{
+  "reportType": "warehouse-monthly",
+  "generatedAt": "2026-05-11T08:33:35.643Z",
+  "warehouseCode": "库房编码01",
+  "warehouseName": "库房名称01",
+  "month": "2026-05",
+  "action": "unseal",
+  "actor": "mayuxia",
+  "summary": [
+    {
+      "moduleKey": "purchase",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "requisition",
+      "total": 1,
+      "completed": 0,
+      "pending": 1
+    },
+    {
+      "moduleKey": "stockIn",
+      "total": 2,
+      "completed": 2,
+      "pending": 0
+    },
+    {
+      "moduleKey": "stockOut",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "stockCheck",
+      "total": 4,
+      "completed": 1,
+      "pending": 3
+    },
+    {
+      "moduleKey": "returnOrder",
+      "total": 2,
+      "completed": 1,
+      "pending": 1
+    },
+    {
+      "moduleKey": "lossOrder",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "overflowOrder",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    }
+  ],
+  "issues": [
+    {
+      "moduleKey": "requisition",
+      "orderNo": "QL202605060001",
+      "status": "approving",
+      "warehouseCode": "库房编码01",
+      "reason": "存在未完成业务"
+    },
+    {
+      "moduleKey": "stockCheck",
+      "orderNo": "01",
+      "status": "draft",
+      "warehouseCode": "库房编码01",
+      "reason": "存在未完成业务"
+    },
+    {
+      "moduleKey": "stockCheck",
+      "orderNo": "03",
+      "status": "draft",
+      "warehouseCode": "库房编码01",
+      "reason": "存在未完成业务"
+    },
+    {
+      "moduleKey": "stockCheck",
+      "orderNo": "04",
+      "status": "approving",
+      "warehouseCode": "库房编码01",
+      "reason": "存在未完成业务"
+    },
+    {
+      "moduleKey": "returnOrder",
+      "orderNo": "01",
+      "status": "draft",
+      "warehouseCode": "库房编码01",
+      "reason": "存在未完成业务"
+    }
+  ]
+}

@@ -7,9 +7,12 @@ import {
   downloadTemplate,
   exportOrders,
   getBusinessLogs,
+  getCurrentStockQuantity,
   getBusinessOverview,
+  getMonthlyReportPreview,
   getModuleWorkflow,
   getOrderDetail,
+  listWarehouseStockMaterials,
   getPrintTemplates,
   getOrderTimeline,
   listWorkflowApprovers,
@@ -43,7 +46,23 @@ function sendAttachment(res, file) {
 
 export async function getOverviewController(req, res, next) {
   try {
-    res.json(success(await getBusinessOverview()));
+    res.json(success(await getBusinessOverview(req.currentUser)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getCurrentStockController(req, res, next) {
+  try {
+    res.json(success(await getCurrentStockQuantity(req.query, req.currentUser)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listWarehouseStockMaterialsController(req, res, next) {
+  try {
+    res.json(success(await listWarehouseStockMaterials(req.query, req.currentUser)));
   } catch (error) {
     next(error);
   }
@@ -179,7 +198,7 @@ export async function downloadTemplateController(req, res, next) {
 
 export async function logsController(req, res, next) {
   try {
-    res.json(success(await getBusinessLogs()));
+    res.json(success(await getBusinessLogs(req.currentUser)));
   } catch (error) {
     next(error);
   }
@@ -187,7 +206,7 @@ export async function logsController(req, res, next) {
 
 export async function listWarningConfigsController(req, res, next) {
   try {
-    res.json(success(await listWarningConfigs()));
+    res.json(success(await listWarningConfigs(req.currentUser)));
   } catch (error) {
     next(error);
   }
@@ -195,7 +214,7 @@ export async function listWarningConfigsController(req, res, next) {
 
 export async function saveWarningConfigController(req, res, next) {
   try {
-    res.json(success(await saveWarningConfig(req.body), "warning config saved"));
+    res.json(success(await saveWarningConfig(req.body, req.currentUser), "warning config saved"));
   } catch (error) {
     next(error);
   }
@@ -203,7 +222,7 @@ export async function saveWarningConfigController(req, res, next) {
 
 export async function deleteWarningConfigController(req, res, next) {
   try {
-    res.json(success(await deleteWarningConfig(req.params.id), "warning config deleted"));
+    res.json(success(await deleteWarningConfig(req.params.id, req.currentUser), "warning config deleted"));
   } catch (error) {
     next(error);
   }
@@ -211,7 +230,7 @@ export async function deleteWarningConfigController(req, res, next) {
 
 export async function runWarningScanController(req, res, next) {
   try {
-    res.json(success(await runWarningScan({ actor: req.currentUser?.username || "system", source: "manual" }), "warning scan completed"));
+    res.json(success(await runWarningScan({ actor: req.currentUser?.username || "system", source: "manual" }, req.currentUser), "warning scan completed"));
   } catch (error) {
     next(error);
   }
@@ -219,7 +238,7 @@ export async function runWarningScanController(req, res, next) {
 
 export async function listWarningRecordsController(req, res, next) {
   try {
-    res.json(success(await listWarningRecords(req.query)));
+    res.json(success(await listWarningRecords(req.query, req.currentUser)));
   } catch (error) {
     next(error);
   }
@@ -227,7 +246,7 @@ export async function listWarningRecordsController(req, res, next) {
 
 export async function handleWarningRecordController(req, res, next) {
   try {
-    res.json(success(await handleWarningRecord(req.params.id, req.body), "warning handled"));
+    res.json(success(await handleWarningRecord(req.params.id, req.body, req.currentUser), "warning handled"));
   } catch (error) {
     next(error);
   }
@@ -235,7 +254,7 @@ export async function handleWarningRecordController(req, res, next) {
 
 export async function deleteWarningRecordController(req, res, next) {
   try {
-    res.json(success(await deleteWarningRecord(req.params.id), "warning deleted"));
+    res.json(success(await deleteWarningRecord(req.params.id, req.currentUser), "warning deleted"));
   } catch (error) {
     next(error);
   }
@@ -243,7 +262,7 @@ export async function deleteWarningRecordController(req, res, next) {
 
 export async function runOneClickCheckController(req, res, next) {
   try {
-    res.json(success(await runOneClickCheck(req.body), "check completed"));
+    res.json(success(await runOneClickCheck(req.body, req.currentUser), "check completed"));
   } catch (error) {
     next(error);
   }
@@ -251,7 +270,7 @@ export async function runOneClickCheckController(req, res, next) {
 
 export async function listCheckReportsController(req, res, next) {
   try {
-    res.json(success(await listCheckReports()));
+    res.json(success(await listCheckReports(req.currentUser)));
   } catch (error) {
     next(error);
   }
@@ -267,7 +286,15 @@ export async function runMonthlyActionController(req, res, next) {
 
 export async function listMonthlyRecordsController(req, res, next) {
   try {
-    res.json(success(await listMonthlyRecords()));
+    res.json(success(await listMonthlyRecords(req.currentUser)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getMonthlyReportPreviewController(req, res, next) {
+  try {
+    res.json(success(await getMonthlyReportPreview(req.params.id, req.currentUser)));
   } catch (error) {
     next(error);
   }
@@ -275,7 +302,7 @@ export async function listMonthlyRecordsController(req, res, next) {
 
 export async function downloadMonthlyReportController(req, res, next) {
   try {
-    const report = await downloadMonthlyReport(req.params.id);
+    const report = await downloadMonthlyReport(req.params.id, req.currentUser);
     res.download(report.filePath, report.fileName);
   } catch (error) {
     next(error);

@@ -1,0 +1,60 @@
+{
+  "reportType": "warehouse-monthly",
+  "generatedAt": "2026-05-13T03:41:57.014Z",
+  "warehouseCode": "库房编码04",
+  "warehouseName": "库房名称04",
+  "month": "2026-05",
+  "action": "preClose",
+  "actor": "mayuxia",
+  "summary": [
+    {
+      "moduleKey": "purchase",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "requisition",
+      "total": 1,
+      "completed": 1,
+      "pending": 0
+    },
+    {
+      "moduleKey": "stockIn",
+      "total": 2,
+      "completed": 2,
+      "pending": 0
+    },
+    {
+      "moduleKey": "stockOut",
+      "total": 2,
+      "completed": 2,
+      "pending": 0
+    },
+    {
+      "moduleKey": "stockCheck",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "returnOrder",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "lossOrder",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    },
+    {
+      "moduleKey": "overflowOrder",
+      "total": 0,
+      "completed": 0,
+      "pending": 0
+    }
+  ],
+  "issues": []
+}

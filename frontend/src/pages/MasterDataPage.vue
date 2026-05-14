@@ -345,6 +345,7 @@
       :module-key="currentModuleKey"
       :load-templates="loadMasterPrintTemplates"
       :build-payload="buildMasterPrintPayload"
+      prefer-system-default
       @update:open="unifiedPrintDialog.visible = $event"
     />
   </div>
@@ -1312,8 +1313,19 @@ function buildMasterPrintPayload() {
     throw new Error("当前暂无可打印数据");
   }
 
+  const query = {
+    ...(activeConfig.value.fixedFilters || {}),
+  };
+  for (const field of activeConfig.value.queryFields || []) {
+    const value = appliedFilters[field.key];
+    if (value !== undefined && value !== null && value !== "") {
+      query[field.key] = value;
+    }
+  }
+
   return {
     ids,
+    query,
     columns: activeConfig.value.columns
       .map((column) => ({
         key: column.dataIndex || column.key,

@@ -23,7 +23,7 @@ export default function defineReportOperationLog(sequelize) {
     allowNull: false,
   },
   operate_content: {
-    type: DataTypes.STRING(500),
+    type: DataTypes.TEXT,
     allowNull: true,
   },
   ip_address: {

@@ -138,6 +138,8 @@ const WAREHOUSE_PRINT_ALIAS_MAP = new Map(
   WAREHOUSE_PRINT_DEFINITIONS.flatMap((item) => [[item.key, item], ...(item.aliases || []).map((alias) => [alias, item])])
 );
 
+const PRINT_PREVIEW_ROW_LIMIT = 8;
+
 function nowISO() {
   return new Date().toISOString();
 }
@@ -230,7 +232,8 @@ function selectRowsByIds(rows = [], ids = []) {
   return rows.filter((item, index) => idSet.has(String(item?.id ?? item?.code ?? index)));
 }
 
-function pickTemplate(templates = [], templateId) {
+function pickTemplate(templates = [], templateId, useSystemDefault = false) {
+  if (useSystemDefault) return null;
   const normalizedTemplateId = normalizeText(templateId);
   return (
     templates.find((item) => String(item.id) === normalizedTemplateId || String(item.key) === normalizedTemplateId) ||
@@ -240,9 +243,67 @@ function pickTemplate(templates = [], templateId) {
   );
 }
 
-function buildGenericPreviewRows(rows = [], columns = []) {
+function limitedPrintRows(rows = [], limit = PRINT_PREVIEW_ROW_LIMIT) {
+  return Number.isFinite(limit) ? rows.slice(0, limit) : rows;
+}
+
+function templateFieldKey(block = {}) {
+  const key = block.fieldKey || block.key || "";
+  return String(key).startsWith("field:") ? String(key).slice(6) : String(key);
+}
+
+function normalizeGenericTemplateContent(content = {}) {
+  const pageConfig = content.pageConfig || {
+    pageTitle: content.pageTitle,
+    footerNote: content.footerNote,
+    watermark: content.watermark,
+  };
+  if (content.version === 2 && content.layout) {
+    return {
+      pageConfig,
+      layout: {
+        header: Array.isArray(content.layout.header) ? content.layout.header : [],
+        summary: Array.isArray(content.layout.summary) ? content.layout.summary : [],
+        table: Array.isArray(content.layout.table) ? content.layout.table : [],
+        footer: Array.isArray(content.layout.footer) ? content.layout.footer : [],
+      },
+    };
+  }
+  const legacyBlocks = Array.isArray(content.blocks)
+    ? content.blocks
+    : Array.isArray(content.fields)
+      ? content.fields
+      : [];
+  return {
+    pageConfig,
+    layout: {
+      header: [],
+      summary: [],
+      table: legacyBlocks,
+      footer: [],
+    },
+  };
+}
+
+function applyGenericTemplateColumns(columns = [], normalizedTemplate = {}) {
+  const tableBlocks = Array.isArray(normalizedTemplate.layout?.table) ? normalizedTemplate.layout.table : [];
+  if (!tableBlocks.length) return columns;
+
+  const columnsByKey = new Map(columns.map((column) => [String(column.key), column]));
+  const selectedColumns = tableBlocks
+    .filter((block) => !block.hidden)
+    .map((block) => {
+      const column = columnsByKey.get(templateFieldKey(block));
+      return column ? { ...column, label: block.label || column.label } : null;
+    })
+    .filter(Boolean);
+
+  return selectedColumns.length ? selectedColumns : columns;
+}
+
+function buildGenericPreviewRows(rows = [], columns = [], limit = PRINT_PREVIEW_ROW_LIMIT) {
   const [primaryColumn, secondaryColumn, amountColumn] = columns;
-  return rows.slice(0, 8).map((row, index) => ({
+  return limitedPrintRows(rows, limit).map((row, index) => ({
     key: row.id || row.code || `preview-${index + 1}`,
     primary:
       (primaryColumn?.key ? formatPreviewValue(primaryColumn.key, row?.[primaryColumn.key]) : null) ||
@@ -257,13 +318,33 @@ function buildGenericPreviewRows(rows = [], columns = []) {
   }));
 }
 
-function buildGenericPreviewTable(rows = [], columns = []) {
+function buildGenericPreviewTable(rows = [], columns = [], limit = PRINT_PREVIEW_ROW_LIMIT) {
   return {
     columns: columns.map((column) => column.label),
-    rows: rows.slice(0, 8).map((row, index) => ({
+    rows: limitedPrintRows(rows, limit).map((row, index) => ({
       key: row.id || row.code || `table-${index + 1}`,
       cells: columns.map((column) => formatPreviewValue(column.key, row?.[column.key])),
     })),
+  };
+}
+
+function buildGenericPrintDocument(preview, rows = [], columns = []) {
+  return {
+    title: preview.title.replace(/打印预览$/, "打印文档"),
+    subtitle: `完整打印 ${rows.length} 条记录。`,
+    templateName: preview.templateName,
+    generatedAt: preview.generatedAt,
+    paperSize: preview.paperSize,
+    orientation: preview.orientation,
+    margin: preview.margin,
+    watermark: preview.watermark || "",
+    fields: preview.fields,
+    table: buildGenericPreviewTable(rows, columns, Number.POSITIVE_INFINITY),
+    footer: preview.footer,
+    summary: {
+      ...(preview.summary || {}),
+      totalRows: rows.length,
+    },
   };
 }
 
@@ -278,6 +359,33 @@ function buildGenericPreviewResult({
 }) {
   const generatedAt = nowISO();
   const templateName = template?.templateName || template?.name || "系统默认模板";
+  const normalizedTemplate = normalizeGenericTemplateContent(template?.content || {});
+  const displayColumns = applyGenericTemplateColumns(columns, normalizedTemplate);
+  const previewTitle = normalizedTemplate.pageConfig?.pageTitle || `${moduleLabel}打印预览`;
+  const preview = {
+    title: previewTitle,
+    subtitle: "展示当前打印范围内数据的版式预览。",
+    templateName,
+    generatedAt,
+    paperSize: options.paperSize,
+    orientation: options.orientation,
+    margin: options.margin,
+    primaryLabel: displayColumns[0]?.label || "内容",
+    amountLabel: displayColumns[2]?.label || displayColumns[1]?.label || "摘要",
+    fields: [
+      { label: "业务模块", value: moduleLabel },
+      { label: "打印范围", value: scopeLabel },
+      { label: "记录数", value: String(rows.length) },
+    ],
+    rows: buildGenericPreviewRows(rows, displayColumns),
+    table: buildGenericPreviewTable(rows, displayColumns),
+    footer: normalizedTemplate.pageConfig?.footerNote || "当前预览基于真实数据生成，可继续打印或返回调整参数。",
+    watermark: normalizedTemplate.pageConfig?.watermark || "",
+    summary: {
+      totalRows: rows.length,
+      generatedAt,
+    },
+  };
 
   return {
     moduleKey,
@@ -291,29 +399,8 @@ function buildGenericPreviewResult({
     rowCount: rows.length,
     printable: true,
     generatedAt,
-    preview: {
-      title: `${moduleLabel}打印预览`,
-      subtitle: "展示当前打印范围内数据的版式预览。",
-      templateName,
-      generatedAt,
-      paperSize: options.paperSize,
-      orientation: options.orientation,
-      margin: options.margin,
-      primaryLabel: columns[0]?.label || "内容",
-      amountLabel: columns[2]?.label || columns[1]?.label || "摘要",
-      fields: [
-        { label: "业务模块", value: moduleLabel },
-        { label: "打印范围", value: scopeLabel },
-        { label: "记录数", value: String(rows.length) },
-      ],
-      rows: buildGenericPreviewRows(rows, columns),
-      table: buildGenericPreviewTable(rows, columns),
-      footer: "当前预览基于真实数据生成，可继续打印或返回调整参数。",
-      summary: {
-        totalRows: rows.length,
-        generatedAt,
-      },
-    },
+    preview,
+    printDocument: buildGenericPrintDocument(preview, rows, displayColumns),
   };
 }
 
@@ -431,15 +518,23 @@ function assertUserCanPrint(currentUser, context) {
 
 async function buildBusinessPreview(context, payload = {}) {
   const ids = parseIdList(payload.ids);
+  const requestedScope = normalizeText(payload.scope);
+  const normalizedRequestedScope = ["all", "currentPage", "selected"].includes(requestedScope)
+    ? requestedScope
+    : "";
+  const inferredScope = ids.length === 1 ? "selected" : ids.length > 1 ? "currentPage" : "all";
+  const scope = normalizedRequestedScope === "selected" && ids.length > 1
+    ? "currentPage"
+    : normalizedRequestedScope || inferredScope;
   const businessPayload = {
     ...payload,
     action: "preview",
-    scope: payload.scope || (ids.length === 1 ? "selected" : ids.length > 1 ? "currentPage" : "all"),
+    scope,
   };
 
-  if (ids.length === 1) {
+  if (scope === "selected" && ids.length === 1) {
     businessPayload.orderId = ids[0];
-  } else if (ids.length > 1) {
+  } else if (ids.length) {
     businessPayload.orderIds = ids.map((item) => Number(item)).filter((item) => Number.isFinite(item));
   }
 
@@ -483,7 +578,7 @@ async function buildPrdModulePreview(context, payload = {}) {
     listTemplates(context.moduleKey),
   ]);
   const rows = selectRowsByIds(Array.isArray(recordsResult?.data) ? recordsResult.data : [], ids);
-  const template = pickTemplate(templates, payload.templateId);
+  const template = pickTemplate(templates, payload.templateId, Boolean(payload.useSystemDefault));
   const options = normalizePrintOptions(payload);
   const columns = resolvePreviewColumns(rows, payload.columns);
 
@@ -531,6 +626,7 @@ function buildPrintLogDetail(context, payload = {}, currentUser = null, requestM
     templateId: payload.templateId ?? null,
     templateKey: payload.templateKey ?? null,
     reportType: payload.reportType || context.moduleKey,
+    rowCount: Number(payload.rowCount || 0),
     scope: payload.scope || (ids.length ? "selected" : "all"),
     orientation: payload.orientation || "portrait",
     paperSize: payload.paperSize || "A4",

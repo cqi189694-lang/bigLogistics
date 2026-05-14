@@ -1010,7 +1010,7 @@ CREATE TABLE `t_report_operation_log` (
   `operate_user` VARCHAR(20),
   `operate_time` DATETIME NOT NULL,
   `operate_type` VARCHAR(30) NOT NULL,
-  `operate_content` VARCHAR(500),
+  `operate_content` TEXT,
   `ip_address` VARCHAR(50),
   `remark` VARCHAR(255),
   PRIMARY KEY (`id`),

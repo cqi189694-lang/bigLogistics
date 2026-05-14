@@ -4,6 +4,14 @@ export function fetchBusinessOverview() {
   return http.get("/business/overview");
 }
 
+export function fetchCurrentStock(params = {}) {
+  return http.get("/business/inventory/current", { params });
+}
+
+export function fetchWarehouseStockMaterials(params = {}) {
+  return http.get("/business/inventory/materials", { params });
+}
+
 export function fetchBusinessOrders(moduleKey, params = {}) {
   return http.get(`/business/${moduleKey}`, { params });
 }
@@ -114,6 +122,10 @@ export function runMonthlyAction(payload) {
 
 export function fetchMonthlyRecords() {
   return http.get("/business/monthly-records");
+}
+
+export function fetchMonthlyReportPreview(id) {
+  return http.get(`/business/monthly-records/${id}/report/preview`);
 }
 
 export function downloadMonthlyReport(id) {
