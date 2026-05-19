@@ -85,6 +85,15 @@ function formatYear(date) {
   return String(date.getFullYear());
 }
 
+function parseDateOnly(value) {
+  const text = String(value || "").trim();
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const [, year, month, day] = match;
+  const date = startOfDay(new Date(Number(year), Number(month) - 1, Number(day)));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 function formatDateTime(value) {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
@@ -114,16 +123,103 @@ async function countByTime(model, field, start, end, extra = {}, withDeleteFlag 
   return model.count({ where: timeRangeWhere(field, start, end, extra, withDeleteFlag) });
 }
 
-function getTrendBuckets(range) {
-  const normalizedRange = ["年", "月", "日"].includes(range) ? range : "日";
+function normalizeTrendRange(range) {
+  return {
+    year: "year",
+    month: "month",
+    day: "day",
+    custom: "custom",
+    年: "year",
+    月: "month",
+    日: "day",
+    自定义: "custom",
+  }[String(range || "").trim()] || "day";
+}
+
+function maxDate(left, right) {
+  return left > right ? left : right;
+}
+
+function minDate(left, right) {
+  return left < right ? left : right;
+}
+
+function buildDailyBuckets(start, exclusiveEnd) {
+  const buckets = [];
+  for (let cursor = new Date(start); cursor < exclusiveEnd; cursor = addDays(cursor, 1)) {
+    buckets.push({ label: formatDate(cursor), start: cursor, end: addDays(cursor, 1) });
+  }
+  return buckets;
+}
+
+function buildMonthlyBuckets(start, exclusiveEnd) {
+  const buckets = [];
+  for (
+    let cursor = new Date(start.getFullYear(), start.getMonth(), 1);
+    cursor < exclusiveEnd;
+    cursor = addMonths(cursor, 1)
+  ) {
+    const next = addMonths(cursor, 1);
+    buckets.push({
+      label: formatMonth(cursor),
+      start: maxDate(cursor, start),
+      end: minDate(next, exclusiveEnd),
+    });
+  }
+  return buckets;
+}
+
+function buildYearlyBuckets(start, exclusiveEnd) {
+  const buckets = [];
+  for (
+    let cursor = new Date(start.getFullYear(), 0, 1);
+    cursor < exclusiveEnd;
+    cursor = addYears(cursor, 1)
+  ) {
+    const next = addYears(cursor, 1);
+    buckets.push({
+      label: formatYear(cursor),
+      start: maxDate(cursor, start),
+      end: minDate(next, exclusiveEnd),
+    });
+  }
+  return buckets;
+}
+
+function getCustomTrendBuckets(startDate, endDate) {
+  const start = parseDateOnly(startDate);
+  const end = parseDateOnly(endDate);
+  if (!start || !end || end < start) return null;
+  const exclusiveEnd = addDays(end, 1);
+  const dayCount = Math.floor((exclusiveEnd - start) / 86400000);
+  const buckets =
+    dayCount > 730
+      ? buildYearlyBuckets(start, exclusiveEnd)
+      : dayCount > 62
+        ? buildMonthlyBuckets(start, exclusiveEnd)
+        : buildDailyBuckets(start, exclusiveEnd);
+  return {
+    range: "custom",
+    startDate: formatDate(start),
+    endDate: formatDate(end),
+    buckets,
+  };
+}
+
+function getTrendBuckets(range, options = {}) {
+  const customBuckets = getCustomTrendBuckets(options.startDate, options.endDate);
+  const requestedRange = normalizeTrendRange(range);
+  if (requestedRange === "custom" && customBuckets) return customBuckets;
+
+  const normalizedRange = requestedRange === "custom" ? "day" : requestedRange;
   const today = startOfDay(new Date());
 
-  if (normalizedRange === "年") {
+  if (normalizedRange === "year") {
     const firstYear = new Date(today.getFullYear() - 4, 0, 1);
     return {
       range: normalizedRange,
-      startDate: formatYear(firstYear),
-      endDate: formatYear(today),
+      startDate: formatDate(firstYear),
+      endDate: formatDate(today),
       buckets: Array.from({ length: 5 }, (_, index) => {
         const start = addYears(firstYear, index);
         return { label: formatYear(start), start, end: addYears(start, 1) };
@@ -131,12 +227,12 @@ function getTrendBuckets(range) {
     };
   }
 
-  if (normalizedRange === "月") {
+  if (normalizedRange === "month") {
     const firstMonth = new Date(today.getFullYear(), today.getMonth() - 11, 1);
     return {
       range: normalizedRange,
-      startDate: formatMonth(firstMonth),
-      endDate: formatMonth(today),
+      startDate: formatDate(firstMonth),
+      endDate: formatDate(today),
       buckets: Array.from({ length: 12 }, (_, index) => {
         const start = addMonths(firstMonth, index);
         return { label: formatMonth(start), start, end: addMonths(start, 1) };
@@ -208,8 +304,8 @@ async function countBusinessInRange(start, end) {
   return counts.reduce((sum, count) => sum + count, 0);
 }
 
-async function getTrend(range) {
-  const { buckets, ...meta } = getTrendBuckets(range);
+async function getTrend(range, options = {}) {
+  const { buckets, ...meta } = getTrendBuckets(range, options);
   const points = await Promise.all(
     buckets.map(async (bucket) => {
       const [businessCount, warningCount] = await Promise.all([
@@ -231,7 +327,7 @@ async function getLatestLogin(ipAddress) {
   };
 }
 
-export async function getDashboardOverview({ range = "日", ipAddress = "" } = {}) {
+export async function getDashboardOverview({ range = "day", startDate = "", endDate = "", ipAddress = "" } = {}) {
   const now = new Date();
   const todayStart = startOfDay(now);
   const tomorrowStart = addDays(todayStart, 1);
@@ -297,7 +393,7 @@ export async function getDashboardOverview({ range = "日", ipAddress = "" } = {
     countActive(SysRole),
     countByTime(SysOperationLog, "operate_time", todayStart, tomorrowStart, {}, false),
     getLatestLogin(ipAddress),
-    getTrend(range),
+    getTrend(range, { startDate, endDate }),
     getBusinessStatusTracking(),
   ]);
 

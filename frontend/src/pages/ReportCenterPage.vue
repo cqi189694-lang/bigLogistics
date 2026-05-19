@@ -194,6 +194,9 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <a-space wrap>
+                      <a-button type="link" size="small" @click="previewTemplate(record.id)">
+                        预览
+                      </a-button>
                       <a-button v-if="canDesignTemplates" type="link" size="small" @click="openDesignerFromTemplate(record.id)">
                         编辑
                       </a-button>
@@ -236,27 +239,16 @@
             <a-row :gutter="16">
               <a-col :xs="24" :xl="6">
                 <a-card :bordered="false" class="page-card" title="字段组件区">
-                  <a-input
-                    v-model:value="designerFieldKeyword"
+                  <a-select
+                    v-model:value="designerSelectedFieldKey"
+                    class="designer-field-select"
                     allow-clear
-                    placeholder="搜索字段或组件"
-                    style="margin-bottom: 12px"
+                    show-search
+                    placeholder="选择字段或组件"
+                    :options="designerFieldSelectOptions"
+                    :filter-option="filterDesignerFieldOption"
+                    @select="handleDesignerFieldSelect"
                   />
-                  <div class="designer-block-list">
-                    <button
-                      v-for="field in designerAvailableFields"
-                      :key="field.key"
-                      class="designer-chip"
-                      type="button"
-                      draggable="true"
-                      @click="addDesignerBlock(field)"
-                      @dragstart="handleFieldDragStart(field)"
-                      @dragend="clearDesignerDragPayload"
-                    >
-                      <strong>{{ field.label }}</strong>
-                      <span>{{ field.group }}</span>
-                    </button>
-                  </div>
                 </a-card>
               </a-col>
 
@@ -351,6 +343,13 @@
               <a-col :xs="24" :xl="8">
                 <a-card :bordered="false" class="page-card" title="属性设置区">
                   <a-form layout="vertical">
+                    <a-form-item label="报表类型">
+                      <a-select
+                        v-model:value="designerReportType"
+                        :options="templateTypeOptions"
+                        placeholder="请选择报表类型"
+                      />
+                    </a-form-item>
                     <a-form-item label="模板名称">
                       <a-input v-model:value="designer.templateName" />
                     </a-form-item>
@@ -510,6 +509,15 @@
       :build-payload="buildPrintPayload"
       @update:open="handleUnifiedPrintDialogChange"
     />
+    <a-modal
+      v-model:open="templatePreviewModal.visible"
+      title="模板预览"
+      width="1180px"
+      :footer="null"
+      destroy-on-close
+    >
+      <ReportResultPreview v-if="previewResult" :content="previewResult" />
+    </a-modal>
   </div>
 </template>
 
@@ -599,7 +607,7 @@ const designerZones = [
 
 const documentStatusOptions = [
   { label: "草稿", value: "draft" },
-  { label: "已提交", value: "submitted" },
+  { label: "审核中", value: "submitted" },
   { label: "已审核", value: "approved" },
   { label: "已驳回", value: "rejected" },
 ];
@@ -671,6 +679,7 @@ const columnLabelMap = {
   endingQty: "期末数量",
   endingAmount: "期末金额",
   category: "分类",
+  materialCategory: "物资分类",
   orderCount: "单据数",
   totalQuantity: "总数量",
   totalAmount: "总金额",
@@ -678,8 +687,9 @@ const columnLabelMap = {
   name: "物资名称",
   specification: "规格型号",
   unit: "单位",
-  stockQty: "现存量",
-  stockAmount: "现存金额",
+  stockQty: "当前库存",
+  stockAmount: "当前库存金额",
+  asOfDate: "统计截止日期",
   minQty: "最低库存",
   maxQty: "最高库存",
   inventoryStatus: "库存状态",
@@ -874,6 +884,7 @@ function resetQueryFilters() {
 
 function clearIrrelevantReportFilters(reportType = form.reportType) {
   const group = reportGroupMap[reportType] || "finance";
+  const keepsMaterialCategory = ["finance-stockin", "finance-stockout"].includes(reportType);
   if (group === "inventory") {
     form.documentStatus = undefined;
     form.invoiceType = undefined;
@@ -881,7 +892,9 @@ function clearIrrelevantReportFilters(reportType = form.reportType) {
     return;
   }
   form.inventoryStatus = undefined;
-  form.materialCategory = undefined;
+  if (!keepsMaterialCategory) {
+    form.materialCategory = undefined;
+  }
   form.stockMovementType = undefined;
 }
 
@@ -930,6 +943,9 @@ const printModal = reactive({
   margin: "normal",
 });
 const unifiedPrintDialog = reactive({
+  visible: false,
+});
+const templatePreviewModal = reactive({
   visible: false,
 });
 
@@ -983,7 +999,7 @@ const designer = reactive({
 const designerHistory = ref([]);
 const designerFuture = ref([]);
 const designerDragPayload = ref(null);
-const designerFieldKeyword = ref("");
+const designerSelectedFieldKey = ref(undefined);
 
 const currentView = computed(() => {
   if (["/reports/template-manager", "/reports/template-designer"].includes(route.path)) return "templates";
@@ -1000,6 +1016,10 @@ const activeReportLabel = computed(() => reportTypeLabel(form.reportType));
 const activeTemplateType = computed(
   () => normalizeReportType(route.query.reportType) || templateFilters.reportType || form.reportType
 );
+const designerReportType = computed({
+  get: () => activeTemplateType.value,
+  set: (value) => handleDesignerReportTypeChange(value),
+});
 const currentQueryReportOptions = computed(
   () =>
     queryReportGroups.value.find((group) => group.key === currentGroup.value)?.children ||
@@ -1060,11 +1080,28 @@ const designerAvailableFields = computed(() => {
     { key: "pageNumber", label: "页码", group: "版式元素" },
     { key: "customText", label: "自定义文本", group: "版式元素" },
   ];
-  const keyword = String(designerFieldKeyword.value || "").trim().toLowerCase();
-  return [...designerFields, ...reportColumnDesignerFields.value, ...layoutFields].filter((field) => {
-    if (!keyword) return true;
-    return `${field.label} ${field.key} ${field.group}`.toLowerCase().includes(keyword);
-  });
+  return [...designerFields, ...reportColumnDesignerFields.value, ...layoutFields];
+});
+
+const designerFieldLookup = computed(() => {
+  const lookup = new Map();
+  for (const field of designerAvailableFields.value) {
+    lookup.set(field.key, field);
+  }
+  return lookup;
+});
+
+const designerFieldSelectOptions = computed(() => {
+  const groups = new Map();
+  for (const field of designerAvailableFields.value) {
+    if (!groups.has(field.group)) groups.set(field.group, []);
+    groups.get(field.group).push({
+      label: field.label,
+      value: field.key,
+      group: field.group,
+    });
+  }
+  return [...groups.entries()].map(([label, options]) => ({ label, options }));
 });
 
 const filteredRows = computed(() => {
@@ -1181,7 +1218,7 @@ const managerColumns = [
   { title: "创建人", dataIndex: "createUser", key: "createUser", width: 120 },
   { title: "创建时间", dataIndex: "createTime", key: "createTime", width: 180 },
   { title: "默认", key: "isDefault", width: 100 },
-  { title: "操作", key: "actions", width: 220 },
+  { title: "操作", key: "actions", width: 280 },
 ];
 
 const managerPaginationConfig = computed(() => ({
@@ -1312,8 +1349,19 @@ function redoDesignerChange() {
   restoreDesignerState(next);
 }
 
-function handleFieldDragStart(field) {
-  designerDragPayload.value = { type: "field", field };
+function filterDesignerFieldOption(input, option) {
+  const keyword = String(input || "").trim().toLowerCase();
+  if (!keyword) return true;
+  return `${option?.label || ""} ${option?.value || ""} ${option?.group || ""}`
+    .toLowerCase()
+    .includes(keyword);
+}
+
+function handleDesignerFieldSelect(value) {
+  const field = designerFieldLookup.value.get(value);
+  if (!field) return;
+  addDesignerBlock(field);
+  designerSelectedFieldKey.value = undefined;
 }
 
 function handleBlockDragStart(zoneKey, blockId) {
@@ -1351,6 +1399,35 @@ function normalizeReportType(value) {
 
 function reportTypeLabel(value) {
   return reportTypeLabelMap[value] || value || "-";
+}
+
+function handleDesignerReportTypeChange(value) {
+  const nextType = normalizeReportType(value);
+  if (!nextType || nextType === activeTemplateType.value) return;
+  const previousType = activeTemplateType.value;
+  const previousLabel = reportTypeLabel(previousType);
+  const nextLabel = reportTypeLabel(nextType);
+  templateFilters.reportType = nextType;
+  form.reportType = nextType;
+  clearIrrelevantReportFilters(nextType);
+  if (!designer.templateName || designer.templateName === `${previousLabel}模板`) {
+    designer.templateName = `${nextLabel}模板`;
+  }
+  if (!designer.pageTitle || designer.pageTitle === `${previousLabel}打印模板`) {
+    designer.pageTitle = `${nextLabel}打印模板`;
+  }
+  for (const block of allDesignerBlocks()) {
+    if (block.key === "title" && (!block.content || block.content === previousLabel)) {
+      block.content = nextLabel;
+    }
+  }
+  router.replace({
+    path: "/reports/template-designer",
+    query: {
+      ...route.query,
+      reportType: nextType,
+    },
+  });
 }
 
 function displayColumnLabel(column) {
@@ -1401,12 +1478,34 @@ function translateValue(key, value) {
     },
     status: {
       approved: "已审核",
-      submitted: "已提交",
+      submitted: "审核中",
+      approving: "审核中",
+      approvaling: "审核中",
+      inApproval: "审核中",
+      pendingApproval: "审核中",
+      reviewing: "审核中",
+      auditing: "审核中",
+      pending: "待处理",
       draft: "草稿",
       rejected: "已驳回",
+      completed: "已完成",
+      success: "成功",
+      failed: "失败",
+      cancelled: "已取消",
+      canceled: "已取消",
       normal: "正常",
       warning: "预警",
       locked: "冻结",
+    },
+    documentStatus: {
+      approved: "已审核",
+      submitted: "审核中",
+      approving: "审核中",
+      pending: "待处理",
+      draft: "草稿",
+      rejected: "已驳回",
+      completed: "已完成",
+      cancelled: "已取消",
     },
     inventoryStatus: {
       normal: "正常",
@@ -1428,6 +1527,8 @@ function translateValue(key, value) {
       lossOrder: "报损单",
       overflowOrder: "报溢单",
       purchaseOrder: "采购订单",
+      stockCheck: "盘点单",
+      requisition: "请领单",
     },
     changeType: {
       stockIn: "入库",
@@ -1435,16 +1536,91 @@ function translateValue(key, value) {
       returnOrder: "退货",
       lossOrder: "报损",
       overflowOrder: "报溢",
+      stockCheck: "盘点",
+      inventoryOpening: "期初库存",
+      opening: "期初库存",
+      purchase: "采购",
+      requisition: "请领",
     },
     category: {
       manual: "手工",
       purchase: "采购",
       requisition: "请领",
+      stockIn: "入库",
+      stockOut: "出库",
+      fromPurchase: "参照采购",
+      fromRequisition: "参照请领",
+      fromStockIn: "参照入库",
+      clone: "克隆创建",
+      fromHistory: "参照历史",
     },
   };
 
   if (textMaps[key]?.[value] !== undefined) {
     return textMaps[key][value];
+  }
+
+  const normalizedValue = normalizeOrderType(value);
+  const normalizedStatusMap = {
+    approved: "已审核",
+    submitted: "审核中",
+    approving: "审核中",
+    approvaling: "审核中",
+    inapproval: "审核中",
+    pendingapproval: "审核中",
+    reviewing: "审核中",
+    auditing: "审核中",
+    pending: "待处理",
+    draft: "草稿",
+    rejected: "已驳回",
+    completed: "已完成",
+    success: "成功",
+    failed: "失败",
+    cancelled: "已取消",
+    canceled: "已取消",
+    normal: "正常",
+    warning: "预警",
+    locked: "冻结",
+  };
+  const normalizedMovementMap = {
+    stockin: "入库",
+    inbound: "入库",
+    stockout: "出库",
+    outbound: "出库",
+    returnorder: "退货",
+    return: "退货",
+    lossorder: "报损",
+    loss: "报损",
+    overfloworder: "报溢",
+    overflow: "报溢",
+    stockcheck: "盘点",
+    check: "盘点",
+    inventoryopening: "期初库存",
+    opening: "期初库存",
+    purchase: "采购",
+    purchaseorder: "采购订单",
+    requisition: "请领",
+  };
+  const normalizedCategoryMap = {
+    manual: "手工",
+    purchase: "采购",
+    requisition: "请领",
+    stockin: "入库",
+    stockout: "出库",
+    frompurchase: "参照采购",
+    fromstockin: "参照入库",
+    fromrequisition: "参照请领",
+    clone: "克隆创建",
+    fromhistory: "参照历史",
+  };
+  if (["status", "documentStatus", "bizStatus", "auditStatus"].includes(key)) {
+    return normalizedStatusMap[normalizedValue] || value;
+  }
+  if (["changeType", "orderType", "relatedOrderType", "stockMovementType"].includes(key)) {
+    return normalizedMovementMap[normalizedValue] || value;
+  }
+  if (key === "category") {
+    return normalizedCategoryMap[normalizedValue] || value;
   }
 
   if (String(key).toLowerCase().includes("time") || String(key).toLowerCase().includes("date")) {
@@ -1486,8 +1662,11 @@ function handlePermissionDenied(err, resetFn) {
   return true;
 }
 
-function buildReportFilters() {
-  const group = reportGroupMap[form.reportType] || "finance";
+function buildReportFilters(reportType = form.reportType) {
+  const group = reportGroupMap[reportType] || "finance";
+  const supportsMaterialCategory =
+    group === "inventory" ||
+    ["finance-stockin", "finance-stockout"].includes(reportType);
   return {
     startDate: dateRange.start,
     endDate: dateRange.end,
@@ -1498,18 +1677,18 @@ function buildReportFilters() {
     inventoryStatus: group === "inventory" ? form.inventoryStatus : undefined,
     invoiceType: group === "finance" ? form.invoiceType : undefined,
     temporaryStatus: group === "finance" ? form.temporaryStatus : undefined,
-    materialCategory: group === "inventory" ? form.materialCategory : undefined,
+    materialCategory: supportsMaterialCategory ? form.materialCategory : undefined,
     stockMovementType: group === "inventory" ? form.stockMovementType : undefined,
   };
 }
 
-function buildPayload() {
+function buildPayload(reportType = form.reportType) {
   return {
-    reportType: form.reportType,
+    reportType,
     userId: currentUser.value?.id || 0,
     operator: currentUser.value?.username || "admin",
     templateId: form.templateId || printModal.templateId || null,
-    filters: buildReportFilters(),
+    filters: buildReportFilters(reportType),
   };
 }
 
@@ -1518,7 +1697,7 @@ function buildDesignerPreviewPayload() {
     reportType: activeTemplateType.value,
     userId: currentUser.value?.id || 0,
     operator: currentUser.value?.username || "admin",
-    filters: buildReportFilters(),
+    filters: buildReportFilters(activeTemplateType.value),
     orientation: printModal.orientation,
     paperSize: printModal.paperSize,
     margin: printModal.margin,
@@ -1752,6 +1931,39 @@ function openDesignerFromTemplate(id) {
   });
 }
 
+async function previewTemplate(id) {
+  error.value = "";
+  const template = templates.value.find((item) => String(item.id) === String(id));
+  if (!template) {
+    message.warning("模板不存在或已被删除");
+    return;
+  }
+  const reportType = getTemplateType(template) || activeTemplateType.value || form.reportType;
+  try {
+    const data = await previewReport({
+      ...buildPayload(reportType),
+      templateId: template.id,
+      templateName: template.templateName,
+      useSystemDefault: false,
+    });
+    previewResult.value = buildResultCard({
+      title: "模板预览已生成",
+      description: "当前模板已按报表中心自定义打印链路生成预览。",
+      statusText: "可预览",
+      preview: data.preview,
+      metrics: [{ label: "预览行数", value: data.preview?.summary?.totalRows ?? 0 }],
+      items: [
+        { label: "报表类型", value: reportTypeLabel(reportType) },
+        { label: "模板名称", value: template.templateName || "-" },
+      ],
+    });
+    templatePreviewModal.visible = true;
+    message.success("模板预览已生成");
+  } catch (err) {
+    error.value = pageErrorMessage(err);
+  }
+}
+
 function returnToTemplateList() {
   router.push({
     path: "/reports/template-manager",
@@ -1831,7 +2043,7 @@ async function runExport() {
   }
   try {
     const response = await exportReport(buildExportPayload());
-    const fallbackName = `${form.reportType}_${dateRange.start}_${dateRange.end}.${exportModal.format === "pdf" ? "pdf" : "xlsx"}`;
+    const fallbackName = `${reportTypeLabel(form.reportType)}_${dateRange.start || "全部"}_${dateRange.end || "全部"}.${exportModal.format === "pdf" ? "pdf" : "xlsx"}`;
     const fileName = responseFileName(response, fallbackName);
     downloadBlobResponse(response, fallbackName);
     exportModal.visible = false;
@@ -2193,7 +2405,8 @@ function removeDesignerBlock(zoneKey, blockId) {
   }
 }
 
-async function previewDesigner() {
+async function previewDesigner(options = {}) {
+  const { openModal = true } = options;
   error.value = "";
   try {
     const data = await previewReport(buildDesignerPreviewPayload());
@@ -2208,6 +2421,7 @@ async function previewDesigner() {
         { label: "模板名称", value: designer.templateName || "未命名模板" },
       ],
     });
+    if (openModal) templatePreviewModal.visible = true;
     message.success("模板预览已生成");
   } catch (err) {
     error.value = pageErrorMessage(err);
@@ -2257,7 +2471,7 @@ async function saveDesigner() {
       });
     }
     await loadTemplates();
-    await previewDesigner();
+    await previewDesigner({ openModal: false });
   } catch (err) {
     error.value = pageErrorMessage(err);
   }
@@ -2328,11 +2542,13 @@ function operationResultColor(value) {
 }
 
 function drillTarget(record) {
-  const orderNo = record.orderNo || record.relatedOrderId;
+  const orderNo = record.orderNo || record.relatedOrderNo || record.sourceOrderNo || record.targetOrderNo;
+  const orderId = record.relatedOrderId || record.orderId || "";
   const orderType = normalizeOrderType(record.orderType || record.relatedOrderType || record.source);
-  if (!orderNo || !orderTypeRouteMap[orderType]) return null;
+  if ((!orderNo && !orderId) || !orderTypeRouteMap[orderType]) return null;
   return {
     orderNo,
+    orderId,
     label: orderTypeRouteMap[orderType].label,
     path: orderTypeRouteMap[orderType].path,
   };
@@ -2341,10 +2557,13 @@ function drillTarget(record) {
 function openBusinessDocument(record) {
   const target = drillTarget(record);
   if (!target) return;
-  message.info(`正在定位 ${target.label}：${target.orderNo}`);
+  message.info(`正在定位 ${target.label}：${target.orderNo || target.orderId}`);
+  const query = {};
+  if (target.orderNo) query.inspectOrderNo = target.orderNo;
+  if (target.orderId) query.inspectOrderId = target.orderId;
   router.push({
     path: target.path,
-    query: { inspectOrderNo: target.orderNo },
+    query,
   });
 }
 

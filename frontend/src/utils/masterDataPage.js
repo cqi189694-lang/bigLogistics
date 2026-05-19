@@ -285,7 +285,13 @@ export function buildDefaultForm(config, selectedCategoryRecord, record = null) 
 
   const form = {};
   for (const field of config.formFields || []) {
-    form[field.key] = field.type === "checkbox" ? normalizeFlag(record?.[field.key]) : record?.[field.key] ?? "";
+    if (field.type === "checkbox") {
+      form[field.key] = normalizeFlag(record?.[field.key]);
+    } else if (field.type === "number") {
+      form[field.key] = normalizeNumberValue(record?.[field.key]);
+    } else {
+      form[field.key] = record?.[field.key] ?? "";
+    }
   }
   if (config.moduleKey === "base-dictionaries" && !record) {
     form.dictSource = "custom";
@@ -312,6 +318,21 @@ export function buildPayload(config, form) {
   for (const field of config.formFields || []) {
     if (field.excludeFromPayload) continue;
     const value = form[field.key];
+    if (
+      config.moduleKey === "material-master" &&
+      ["supplierCode", "manufacturerCode"].includes(field.key) &&
+      (value === undefined || value === null || value === "")
+    ) {
+      payload[field.key] = "";
+      continue;
+    }
+    if (field.type === "number") {
+      const normalizedNumber = normalizeNumberValue(value);
+      if (normalizedNumber !== undefined) {
+        payload[field.key] = normalizedNumber;
+      }
+      continue;
+    }
     if (value !== undefined && value !== "") {
       payload[field.key] = field.type === "checkbox" ? normalizeFlag(value) : value;
     }
@@ -320,4 +341,10 @@ export function buildPayload(config, form) {
     payload.enterpriseType = config.fixedFilters.enterpriseType;
   }
   return payload;
+}
+
+function normalizeNumberValue(value) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const normalized = Number(value);
+  return Number.isFinite(normalized) ? normalized : undefined;
 }

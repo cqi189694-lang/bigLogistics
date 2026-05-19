@@ -117,12 +117,21 @@
       <div class="dashboard-trend-toolbar">
         <h3>业务与预警趋势</h3>
         <div class="dashboard-date-filter">
-          <span>起止时间</span>
-          <time>{{ formatDate(dashboard.trend.startDate) }}</time>
-          <em>-</em>
-          <time>{{ formatDate(dashboard.trend.endDate) }}</time>
+          <span>统计时间</span>
+          <a-range-picker
+            v-model:value="trendDateRange"
+            v-model:open="trendPickerOpen"
+            value-format="YYYY-MM-DD"
+            :allow-clear="false"
+            :placeholder="['开始日期', '结束日期']"
+            @change="handleTrendDateRangeChange"
+          />
         </div>
-        <a-segmented v-model:value="trendRange" :options="trendRangeOptions" />
+        <a-segmented
+          v-model:value="trendRange"
+          :options="trendRangeOptions"
+          @change="handleTrendRangeChange"
+        />
       </div>
 
       <div class="dashboard-chart">
@@ -130,18 +139,26 @@
           <span v-for="label in yAxisLabels" :key="label">{{ label }}</span>
         </div>
         <div class="dashboard-chart__plot">
-          <div
-            v-for="(label, index) in yAxisLabels"
-            :key="`grid-${label}`"
-            class="dashboard-chart__grid-line"
-            :style="{ top: yAxisGridTop(index) }"
-          ></div>
-          <svg viewBox="0 0 1000 240" preserveAspectRatio="none" aria-hidden="true">
-            <polyline :points="businessTrendPoints" />
-            <polyline class="is-warning" :points="warningTrendPoints" />
-          </svg>
+          <div class="dashboard-chart__body">
+            <div
+              v-for="(label, index) in yAxisLabels"
+              :key="`grid-${label}`"
+              class="dashboard-chart__grid-line"
+              :style="{ top: yAxisGridTop(index) }"
+            ></div>
+            <svg viewBox="0 0 1000 240" preserveAspectRatio="none" aria-hidden="true">
+              <polyline :points="businessTrendPoints" />
+              <polyline class="is-warning" :points="warningTrendPoints" />
+            </svg>
+          </div>
           <div class="dashboard-chart__x-axis">
-            <span v-for="date in trendDates" :key="date">{{ date }}</span>
+            <span
+              v-for="item in trendAxisLabels"
+              :key="`${item.index}-${item.label}`"
+              :style="item.style"
+            >
+              {{ item.label }}
+            </span>
           </div>
         </div>
       </div>
@@ -155,7 +172,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 import {
   DatabaseOutlined,
@@ -168,8 +185,13 @@ import { fetchDashboardOverview } from "../api/dashboard";
 import { pageErrorMessage } from "../api/http";
 import { navTree } from "../config/navigation";
 
+const TREND_CHART_WIDTH = 1000;
+const TREND_CHART_HEIGHT = 240;
+
 const error = ref("");
 const trendRange = ref("day");
+const trendDateRange = ref([]);
+const trendPickerOpen = ref(false);
 
 const emptyDashboard = {
   loginInfo: { userName: "system", ip: "-", lastLogin: "-" },
@@ -233,7 +255,12 @@ const sectionEntryMap = Object.fromEntries(
   navTree.map((group) => [group.key, group.children[0]?.to]).filter(([, to]) => Boolean(to))
 );
 
-const trendRangeOptions = ["year", "month", "day"];
+const trendRangeOptions = [
+  { label: "近五年", value: "year" },
+  { label: "近十二月", value: "month" },
+  { label: "近三十日", value: "day" },
+  { label: "自定义", value: "custom" },
+];
 
 const operationRoutes = {
   purchase: "/operations/purchase-orders",
@@ -244,6 +271,16 @@ const operationRoutes = {
   returnOrder: "/operations/return-orders",
   lossOrder: "/operations/loss-orders",
   overflowOrder: "/operations/overflow-orders",
+};
+const operationModuleLabels = {
+  purchase: "采购订单",
+  requisition: "科室请领",
+  stockIn: "一级库入库",
+  stockOut: "一级库出库",
+  stockCheck: "一级库盘点",
+  returnOrder: "一级库退货",
+  lossOrder: "一级库报损",
+  overflowOrder: "一级库报溢",
 };
 
 const topCards = computed(() => [
@@ -287,6 +324,7 @@ const quickLinks = computed(() => [
 const operationModules = computed(() =>
   dashboard.value.operations.modules.map((item) => ({
     ...item,
+    label: operationModuleLabels[item.key] || item.label,
     to: operationRoutes[item.key] || sectionEntryMap.operations,
   }))
 );
@@ -336,12 +374,31 @@ const reportStats = computed(() => [
   { label: "\u672c\u6708\u62a5\u8868\u64cd\u4f5c", value: formatNumber(dashboard.value.reports.reportLogsMonth), unit: "\u6b21" },
   { label: "\u4eca\u65e5\u7cfb\u7edf\u64cd\u4f5c", value: formatNumber(dashboard.value.system.systemLogsToday), unit: "\u6b21" },
 ]);
-const trendDates = computed(() => {
+const trendAxisLabels = computed(() => {
   const points = dashboard.value.trend.points || [];
-  if (points.length <= 12) return points.map((item) => formatDate(item.date));
-  return points
-    .filter((_, index) => index === 0 || index === points.length - 1 || index % 3 === 0)
-    .map((item) => formatDate(item.date));
+  if (!points.length) return [];
+  const maxLabels = 10;
+  const labelCount = Math.min(maxLabels, points.length);
+  const indexes = labelCount === 1
+    ? [0]
+    : Array.from({ length: labelCount }, (_, index) => Math.round((index * (points.length - 1)) / (labelCount - 1)));
+  return [...new Set(indexes)]
+    .map((index) => ({ item: points[index], index }))
+    .map(({ item, index }) => {
+      const left = trendPointRatio(index, points.length) * 100;
+      return {
+        index,
+        label: formatTrendAxisDate(item.date),
+        style: {
+          left: `${left}%`,
+          transform: index === 0
+            ? "translateX(0)"
+            : index === points.length - 1
+              ? "translateX(-100%)"
+              : "translateX(-50%)",
+        },
+      };
+    });
 });
 
 const trendMax = computed(() => {
@@ -368,6 +425,12 @@ function formatNumber(value) {
   return Number(value || 0).toLocaleString("zh-CN");
 }
 
+function formatTrendAxisDate(value) {
+  const text = String(value || "").trim();
+  if (/^\d{4}$/.test(text) || /^\d{4}-\d{2}$/.test(text)) return text;
+  return formatDate(value);
+}
+
 function niceAxisStep(max) {
   const value = Math.max(Number(max) || 0, 1);
   if (value <= 5) return 1;
@@ -386,28 +449,67 @@ function yAxisGridTop(index) {
   return `${(index / (count - 1)) * 100}%`;
 }
 
+function trendPointRatio(index, total) {
+  return total <= 1 ? 0 : index / (total - 1);
+}
+
+function svgNumber(value) {
+  return Number(value.toFixed(2));
+}
+
 function buildPolyline(key) {
   const points = dashboard.value.trend.points || [];
-  if (!points.length) return "0,238 1000,238";
+  if (!points.length) return `0,${TREND_CHART_HEIGHT} ${TREND_CHART_WIDTH},${TREND_CHART_HEIGHT}`;
   return points
     .map((item, index) => {
-      const x = points.length === 1 ? 0 : (index / (points.length - 1)) * 1000;
-      const y = 238 - (Number(item[key] || 0) / trendMax.value) * 220;
-      return `${Math.round(x)},${Math.round(y)}`;
+      const x = trendPointRatio(index, points.length) * TREND_CHART_WIDTH;
+      const ratio = Math.max(0, Math.min(1, Number(item[key] || 0) / trendMax.value));
+      const y = TREND_CHART_HEIGHT - ratio * TREND_CHART_HEIGHT;
+      return `${svgNumber(x)},${svgNumber(y)}`;
     })
     .join(" ");
 }
 
-async function loadDashboard() {
+async function loadDashboard(range = trendRange.value, selectedDateRange = trendDateRange.value) {
   error.value = "";
   try {
-    dashboard.value = await fetchDashboardOverview({ range: trendRange.value });
+    const params = { range };
+    if (range === "custom" && selectedDateRange.length === 2) {
+      params.startDate = selectedDateRange[0];
+      params.endDate = selectedDateRange[1];
+    }
+    dashboard.value = await fetchDashboardOverview(params);
+    syncTrendDateRange();
   } catch (err) {
     error.value = pageErrorMessage(err);
   }
 }
 
-watch(trendRange, loadDashboard);
+function syncTrendDateRange() {
+  const startDate = dashboard.value.trend.startDate;
+  const endDate = dashboard.value.trend.endDate;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(startDate) && /^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    trendDateRange.value = [startDate, endDate];
+  }
+}
+
+function handleTrendDateRangeChange(value) {
+  if (!Array.isArray(value) || value.length !== 2) return;
+  trendRange.value = "custom";
+  trendDateRange.value = value;
+  trendPickerOpen.value = false;
+  loadDashboard("custom", value);
+}
+
+function handleTrendRangeChange(value) {
+  if (value === "custom") {
+    trendPickerOpen.value = true;
+    return;
+  }
+  trendPickerOpen.value = false;
+  loadDashboard(value);
+}
+
 onMounted(loadDashboard);
 </script>
 
@@ -695,24 +797,25 @@ onMounted(loadDashboard);
   display: inline-flex;
   min-height: 40px;
   align-items: center;
-  gap: 24px;
-  padding: 0 16px;
+  gap: 10px;
+  padding: 0 10px 0 14px;
   background: #edf6ff;
   color: #173b68;
 }
 
 .dashboard-date-filter span {
+  flex: none;
   color: #8b9db4;
 }
 
-.dashboard-date-filter em {
-  font-style: normal;
+.dashboard-date-filter :deep(.ant-picker) {
+  width: 260px;
 }
 
 .dashboard-chart {
   display: grid;
   grid-template-columns: 70px minmax(0, 1fr);
-  min-height: 330px;
+  align-items: start;
   margin-top: 20px;
 }
 
@@ -720,16 +823,22 @@ onMounted(loadDashboard);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 0 12px 34px 0;
+  height: 240px;
+  padding: 0 12px 0 0;
   color: #7b8795;
   text-align: right;
 }
 
 .dashboard-chart__plot {
-  position: relative;
   display: grid;
-  grid-template-rows: 1fr auto;
+  grid-template-rows: 240px auto;
   min-width: 0;
+}
+
+.dashboard-chart__body {
+  position: relative;
+  min-width: 0;
+  height: 240px;
 }
 
 .dashboard-chart__grid-line {
@@ -765,10 +874,11 @@ onMounted(loadDashboard);
 }
 
 .dashboard-chart svg {
-  position: relative;
+  position: absolute;
+  inset: 0;
   z-index: 1;
   width: 100%;
-  height: 240px;
+  height: 100%;
 }
 
 .dashboard-chart polyline {
@@ -782,14 +892,16 @@ onMounted(loadDashboard);
 }
 
 .dashboard-chart__x-axis {
-  display: grid;
-  grid-template-columns: repeat(11, minmax(0, 1fr));
-  gap: 4px;
+  position: relative;
+  width: 100%;
+  height: 34px;
   color: #7b8795;
 }
 
 .dashboard-chart__x-axis span {
-  min-width: 0;
+  position: absolute;
+  top: 0;
+  max-width: 92px;
   overflow: hidden;
   text-align: center;
   text-overflow: ellipsis;
@@ -875,12 +987,9 @@ onMounted(loadDashboard);
     grid-template-columns: 42px minmax(0, 1fr);
   }
 
-  .dashboard-chart__x-axis {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .dashboard-chart__x-axis span:nth-child(n + 5) {
-    display: none;
+  .dashboard-chart__x-axis span {
+    max-width: 72px;
+    font-size: 12px;
   }
 }
 </style>

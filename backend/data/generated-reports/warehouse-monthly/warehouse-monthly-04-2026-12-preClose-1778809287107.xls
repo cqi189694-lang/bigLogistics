@@ -1,0 +1,25 @@
+﻿<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { font-family: "Microsoft YaHei", Arial, sans-serif; }
+    table { border-collapse: collapse; margin-bottom: 16px; }
+    th, td { border: 1px solid #888; padding: 6px 8px; mso-number-format: "\@"; }
+    th { background: #f2f2f2; font-weight: 700; }
+    h2, h3 { margin: 12px 0 8px; }
+  </style>
+</head>
+<body>
+  <h2>库房月结报表</h2>
+  <table><thead><tr><th>项目</th><th>内容</th></tr></thead><tbody><tr><td>库房</td><td>库房编码04 / 库房名称04</td></tr><tr><td>月份</td><td>2026-12</td></tr><tr><td>操作类型</td><td>预月结</td></tr><tr><td>操作人</td><td>admin</td></tr><tr><td>生成时间</td><td>2026-05-15T01:41:27.134Z</td></tr><tr><td>异常记录数</td><td>0</td></tr></tbody></table>
+  <h3>金额数量汇总</h3>
+  <table><thead><tr><th>指标</th><th>数值</th></tr></thead><tbody><tr><td>入库总数量</td><td>0</td></tr><tr><td>入库总金额</td><td>0</td></tr><tr><td>出库总数量</td><td>0</td></tr><tr><td>出库总金额</td><td>0</td></tr><tr><td>报损总数量</td><td>0</td></tr><tr><td>报损总金额</td><td>0</td></tr><tr><td>报溢总数量</td><td>0</td></tr><tr><td>报溢总金额</td><td>0</td></tr><tr><td>期末库存数量</td><td>427</td></tr><tr><td>期末库存金额</td><td>12771</td></tr></tbody></table>
+  <h3>月度业务汇总</h3>
+  <table><thead><tr><th>业务类型</th><th>单据数</th><th>已完成数</th><th>未完成数</th><th>总数量</th><th>总金额</th></tr></thead><tbody><tr><td>入库</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>出库</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>退货</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>报损</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>报溢</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr></tbody></table>
+  <h3>库存汇总</h3>
+  <table><thead><tr><th>物资类别</th><th>物资编码</th><th>物资名称</th><th>规格</th><th>单位</th><th>期末库存数量</th><th>参考单价</th><th>期末库存金额</th></tr></thead><tbody><tr><td>未分类</td><td>MAT-b07</td><td>MAT-b07</td><td>-</td><td>-</td><td>50</td><td>0</td><td>0</td></tr><tr><td>一级物资01</td><td>MAT-b03</td><td>0512物资1</td><td>10支</td><td>支</td><td>180</td><td>15</td><td>2700</td></tr><tr><td>一级物资01</td><td>MAT-b04</td><td>0513物资1</td><td>10ml</td><td>支</td><td>22</td><td>168</td><td>3696</td></tr><tr><td>一级物资01</td><td>MAT-b05</td><td>0514物资1</td><td>25ml</td><td>支</td><td>100</td><td>60</td><td>6000</td></tr><tr><td>一级物资01</td><td>MAT-b06</td><td>0514物资2</td><td>25ml</td><td>支</td><td>75</td><td>5</td><td>375</td></tr></tbody></table>
+  <h3>异常业务记录</h3>
+  <table><thead><tr><th>业务模块</th><th>单号</th><th>状态</th><th>库房</th><th>异常原因</th></tr></thead><tbody><tr><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr></tbody></table>
+</body>
+</html>

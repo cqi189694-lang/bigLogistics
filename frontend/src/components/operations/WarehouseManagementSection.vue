@@ -45,96 +45,34 @@
         </a-form>
       </a-card>
 
-      <a-row :gutter="16">
-        <a-col :xs="24" :xl="16">
-          <a-card size="small" title="库房列表" :bordered="false">
-            <a-table row-key="code" size="small" :pagination="false" :data-source="warehouseRows" :columns="warehouseColumns">
-              <template #bodyCell="{ column, record }">
-                <template v-if="column.key === 'status'">
-                  <a-tag :color="warehouseStatusColor(record.status)">{{ warehouseStatusLabel(record.status) }}</a-tag>
-                </template>
-                <template v-else-if="column.key === 'lastMonthlyTime'">
-                  <span class="datetime-cell">{{ formatDateTime(record.lastMonthlyTime) }}</span>
-                </template>
-                <template v-else-if="column.key === 'warningCount'">
-                  <a-badge :count="record.warningCount" :number-style="{ backgroundColor: record.warningCount ? '#fa8c16' : '#52c41a' }" />
-                </template>
-                <template v-else-if="column.key === 'actions'">
-                  <a-space size="small" wrap>
-                    <a-button type="link" size="small" @click="$emit('open-warehouse-view', 'monthly', record.code)">月结</a-button>
-                    <a-button type="link" size="small" @click="$emit('open-warehouse-view', 'audit', record.code)">核查</a-button>
-                    <a-button type="link" size="small" @click="$emit('open-warehouse-view', 'alerts', record.code)">预警</a-button>
-                  </a-space>
-                </template>
-              </template>
-            </a-table>
-          </a-card>
-        </a-col>
-
-        <a-col :xs="24" :xl="8">
-          <a-card size="small" title="批量操作" :bordered="false">
-            <a-form layout="vertical">
-              <a-form-item label="目标库房">
-                <a-select
-                  v-model:value="warehouseBatchForm.warehouseCodes"
-                  mode="multiple"
-                  :options="warehouseOptions"
-                  placeholder="请选择库房"
-                />
-              </a-form-item>
-              <a-form-item label="暂封 / 解封">
-                <a-radio-group v-model:value="warehouseBatchForm.action">
-                  <a-radio-button value="seal">批量暂封</a-radio-button>
-                  <a-radio-button value="unseal">批量解封</a-radio-button>
-                </a-radio-group>
-              </a-form-item>
-              <div class="table-toolbar" style="margin-bottom: 16px">
-                <a-button type="primary" :disabled="!canManageMonthly" @click="$emit('run-batch-warehouse-action')">执行批量状态操作</a-button>
-              </div>
-
-              <a-divider style="margin: 12px 0" />
-
-              <a-form-item label="批量配置方式">
-                <a-radio-group v-model:value="warehouseBatchForm.targetType">
-                  <a-radio-button value="material">按物资</a-radio-button>
-                  <a-radio-button value="category">按分类</a-radio-button>
-                </a-radio-group>
-              </a-form-item>
-              <a-form-item label="批量设置预警物资">
-                <a-select
-                  v-if="warehouseBatchForm.targetType !== 'category'"
-                  v-model:value="warehouseBatchForm.materialCode"
-                  :options="materialOptions"
-                  allow-clear
-                  show-search
-                />
-                <a-select
-                  v-else
-                  v-model:value="warehouseBatchForm.materialCategory"
-                  :options="materialCategoryOptions"
-                  allow-clear
-                  placeholder="请选择物资分类"
-                />
-              </a-form-item>
-              <a-row :gutter="12">
-                <a-col :span="12">
-                  <a-form-item label="下限">
-                    <a-input-number v-model:value="warehouseBatchForm.minQty" :min="0" :precision="2" style="width: 100%" />
-                  </a-form-item>
-                </a-col>
-                <a-col :span="12">
-                  <a-form-item label="上限">
-                    <a-input-number v-model:value="warehouseBatchForm.maxQty" :min="0" :precision="2" style="width: 100%" />
-                  </a-form-item>
-                </a-col>
-              </a-row>
-              <div class="table-toolbar">
-                <a-button :disabled="!canConfigWarning" @click="$emit('apply-batch-warning-config')">批量设置库存上下限</a-button>
-              </div>
-            </a-form>
-          </a-card>
-        </a-col>
-      </a-row>
+      <a-card size="small" title="库房列表" :bordered="false">
+        <div class="warehouse-overview-toolbar">
+          <a-space wrap>
+            <a-button type="primary" :disabled="!canManageMonthly" @click="openBatchStatusDialog">批量状态操作</a-button>
+            <a-button :disabled="!canConfigWarning" @click="openBatchWarningDialog">批量配置库存上下限</a-button>
+          </a-space>
+        </div>
+        <a-table row-key="code" size="small" :pagination="false" :data-source="warehouseRows" :columns="warehouseColumns">
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'status'">
+              <a-tag :color="warehouseStatusColor(record.status)">{{ warehouseStatusLabel(record.status) }}</a-tag>
+            </template>
+            <template v-else-if="column.key === 'lastMonthlyTime'">
+              <span class="datetime-cell">{{ formatDateTime(record.lastMonthlyTime) }}</span>
+            </template>
+            <template v-else-if="column.key === 'warningCount'">
+              <a-badge :count="record.warningCount" :number-style="{ backgroundColor: record.warningCount ? '#fa8c16' : '#52c41a' }" />
+            </template>
+            <template v-else-if="column.key === 'actions'">
+              <a-space size="small" wrap>
+                <a-button type="link" size="small" @click="$emit('open-warehouse-view', 'monthly', record.code)">月结</a-button>
+                <a-button type="link" size="small" @click="$emit('open-warehouse-view', 'audit', record.code)">核查</a-button>
+                <a-button type="link" size="small" @click="$emit('open-warehouse-view', 'alerts', record.code)">预警</a-button>
+              </a-space>
+            </template>
+          </template>
+        </a-table>
+      </a-card>
     </template>
 
     <template v-else-if="currentView === 'monthly'">
@@ -246,7 +184,7 @@
                 />
               </a-form-item>
               <a-form-item label="核查类型">
-                <a-input :value="checkTypeLabel(auditForm.checkType)" disabled />
+                <a-select v-model:value="auditForm.checkType" :options="checkTypeOptions" />
               </a-form-item>
               <a-form-item label="核查月份">
                 <a-date-picker v-model:value="auditForm.month" picker="month" value-format="YYYY-MM" style="width: 100%" />
@@ -457,6 +395,96 @@
   </a-card>
 
   <a-modal
+    v-model:open="batchStatusDialogVisible"
+    title="批量状态操作"
+    width="560px"
+    destroy-on-close
+  >
+    <a-form layout="vertical">
+      <a-form-item label="目标库房">
+        <a-select
+          v-model:value="warehouseBatchForm.warehouseCodes"
+          mode="multiple"
+          :options="warehouseOptions"
+          placeholder="请选择库房"
+          show-search
+        />
+      </a-form-item>
+      <a-form-item label="暂封 / 解封">
+        <a-radio-group v-model:value="warehouseBatchForm.action">
+          <a-radio-button value="seal">批量暂封</a-radio-button>
+          <a-radio-button value="unseal">批量解封</a-radio-button>
+        </a-radio-group>
+      </a-form-item>
+      <a-alert v-if="batchStatusHint" type="warning" show-icon :message="batchStatusHint" />
+    </a-form>
+    <template #footer>
+      <a-button @click="batchStatusDialogVisible = false">取消</a-button>
+      <a-button type="primary" :disabled="!canRunBatchStatus" @click="submitBatchStatus">执行批量状态操作</a-button>
+    </template>
+  </a-modal>
+
+  <a-modal
+    v-model:open="batchWarningDialogVisible"
+    title="批量配置库存上下限"
+    width="640px"
+    destroy-on-close
+  >
+    <a-form layout="vertical">
+      <a-form-item label="目标库房">
+        <a-select
+          v-model:value="warehouseBatchForm.warehouseCodes"
+          mode="multiple"
+          :options="warehouseOptions"
+          placeholder="请选择库房"
+          show-search
+        />
+      </a-form-item>
+      <a-form-item label="批量配置方式">
+        <a-radio-group v-model:value="warehouseBatchForm.targetType">
+          <a-radio-button value="material">按物资</a-radio-button>
+          <a-radio-button value="category">按分类</a-radio-button>
+        </a-radio-group>
+      </a-form-item>
+      <a-form-item label="批量设置预警物资">
+        <a-select
+          v-if="warehouseBatchForm.targetType !== 'category'"
+          v-model:value="warehouseBatchForm.materialCode"
+          :options="materialOptions"
+          allow-clear
+          show-search
+          placeholder="请选择物资"
+        />
+        <a-select
+          v-else
+          v-model:value="warehouseBatchForm.materialCategory"
+          :options="materialCategoryOptions"
+          allow-clear
+          show-search
+          placeholder="请选择物资分类"
+        />
+      </a-form-item>
+      <a-row :gutter="12">
+        <a-col :span="12">
+          <a-form-item label="下限">
+            <a-input-number v-model:value="warehouseBatchForm.minQty" :min="0" :precision="2" style="width: 100%" />
+          </a-form-item>
+        </a-col>
+        <a-col :span="12">
+          <a-form-item label="上限">
+            <a-input-number v-model:value="warehouseBatchForm.maxQty" :min="0" :precision="2" style="width: 100%" />
+          </a-form-item>
+        </a-col>
+      </a-row>
+      <a-alert v-if="batchWarningHint" type="warning" show-icon :message="batchWarningHint" />
+    </a-form>
+    <template #footer>
+      <a-button @click="batchWarningDialogVisible = false">取消</a-button>
+      <a-button type="primary" :disabled="!canApplyBatchWarning" @click="submitBatchWarning">批量设置库存上下限</a-button>
+    </template>
+  </a-modal>
+
+  <a-modal
     :open="reportPreviewVisible"
     title="月结报表预览"
     width="1040px"
@@ -646,6 +674,7 @@ const props = defineProps({
   warningForm: { type: Object, required: true },
   warningFilters: { type: Object, required: true },
   warehouseStatusOptions: { type: Array, default: () => [] },
+  checkTypeOptions: { type: Array, default: () => [] },
   warningStatusOptions: { type: Array, default: () => [] },
   warningTypeOptions: { type: Array, default: () => [] },
   warehouseOptions: { type: Array, default: () => [] },
@@ -773,6 +802,36 @@ const canRunCheckAction = computed(() =>
   !props.loading &&
   (!auditRequiresWarehouse.value || Boolean(props.auditForm.warehouseCode))
 );
+const batchStatusDialogVisible = ref(false);
+const batchWarningDialogVisible = ref(false);
+const selectedBatchWarehouseCount = computed(() => (props.warehouseBatchForm.warehouseCodes || []).filter(Boolean).length);
+const hasBatchWarningTarget = computed(() =>
+  props.warehouseBatchForm.targetType === "category"
+    ? props.warehouseBatchForm.materialCategory != null
+    : Boolean(props.warehouseBatchForm.materialCode)
+);
+const hasBatchWarningBounds = computed(() =>
+  props.warehouseBatchForm.minQty != null && props.warehouseBatchForm.maxQty != null
+);
+const canRunBatchStatus = computed(() => props.canManageMonthly && selectedBatchWarehouseCount.value > 0);
+const canApplyBatchWarning = computed(() =>
+  props.canConfigWarning &&
+  selectedBatchWarehouseCount.value > 0 &&
+  hasBatchWarningTarget.value &&
+  hasBatchWarningBounds.value
+);
+const batchStatusHint = computed(() => {
+  if (!props.canManageMonthly) return "当前账号没有批量状态操作权限。";
+  if (!selectedBatchWarehouseCount.value) return "请选择需要处理的库房。";
+  return "";
+});
+const batchWarningHint = computed(() => {
+  if (!props.canConfigWarning) return "当前账号没有批量配置库存上下限权限。";
+  if (!selectedBatchWarehouseCount.value) return "请选择需要配置的库房。";
+  if (!hasBatchWarningTarget.value) return props.warehouseBatchForm.targetType === "category" ? "请选择物资分类。" : "请选择物资。";
+  if (!hasBatchWarningBounds.value) return "请填写库存下限和库存上限。";
+  return "";
+});
 
 const reportPreviewVisible = ref(false);
 const selectedMonthlyRecord = ref(null);
@@ -838,6 +897,8 @@ function isFlagEnabled(value) {
 function checkTypeLabel(type) {
   return {
     "one-click-check": "一键核查",
+    "pending-business": "未完成业务核查",
+    "data-quality": "数据质量核查",
   }[type] || chineseFallback(type);
 }
 
@@ -918,9 +979,29 @@ function selectWarningConfig(record) {
   props.warningForm.maxQty = Number(record.maxQty ?? 0);
 }
 
+function openBatchStatusDialog() {
+  batchStatusDialogVisible.value = true;
+}
+
+function openBatchWarningDialog() {
+  batchWarningDialogVisible.value = true;
+}
+
+function submitBatchStatus() {
+  if (!canRunBatchStatus.value) return;
+  batchStatusDialogVisible.value = false;
+  emit("run-batch-warehouse-action");
+}
+
+function submitBatchWarning() {
+  if (!canApplyBatchWarning.value) return;
+  batchWarningDialogVisible.value = false;
+  emit("apply-batch-warning-config");
+}
+
 function exportCheckReport() {
   downloadCsv(
-    `warehouse-check-report-${props.auditForm.month || "latest"}.csv`,
+    `库房核查报告-${props.auditForm.month || "最新"}.csv`,
     ["核查时间", "库房", "结果", "异常数", "处理建议", "异常明细"],
     buildCheckReportRows()
   );
@@ -1001,7 +1082,7 @@ function buildMonthlyReportRows() {
 
 function exportMonthlyReport() {
   downloadCsv(
-    `warehouse-monthly-report-${props.monthlyForm.month || "latest"}.csv`,
+    `库房月结报表-${props.monthlyForm.month || "最新"}.csv`,
     ["月份", "库房", "操作类型", "操作人", "操作时间", "状态", "报表文件", "操作说明"],
     buildMonthlyReportRows()
   );
@@ -1027,7 +1108,7 @@ function buildWarningReportRows() {
 
 function exportWarningReport() {
   downloadCsv(
-    `warehouse-warning-report-${props.warningFilters.warehouseCode || "all"}.csv`,
+    `库存预警报告-${props.warningFilters.warehouseCode || "全部库房"}.csv`,
     ["预警ID", "物资编码", "物资名称", "预警类型", "当前库存", "库房", "状态", "预警时间", "处理备注"],
     buildWarningReportRows()
   );
@@ -1097,6 +1178,12 @@ function handleReportPreviewChange(open) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.warehouse-overview-toolbar {
+  display: flex;
+  justify-content: flex-start;
+  margin-bottom: 12px;
 }
 
 .monthly-report-preview {

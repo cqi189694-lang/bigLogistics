@@ -132,7 +132,7 @@ const directSpecs = {
       ["packageDescription", "package_description"],
       ["brand", "brand"],
       ["categoryId", "category_id", Number],
-      ["referencePrice", "reference_price", Number],
+      ["referencePrice", "reference_price", normalizeNullableNumber],
       ["manufacturerCode", "manufacturer_code"],
       ["supplierCode", "supplier_code"],
       ["remark", "remark"],
@@ -466,6 +466,16 @@ function normalizeNullableNumber(value) {
   return Number.isNaN(normalized) ? null : normalized;
 }
 
+function hasOwnValue(source, key) {
+  return Object.prototype.hasOwnProperty.call(source || {}, key);
+}
+
+function decimalPlaces(value) {
+  const text = normalizeNullableText(value);
+  if (!text.includes(".")) return 0;
+  return text.split(".")[1].replace(/0+$/, "").length;
+}
+
 function normalizeFlag(value) {
   if (value === true) return 1;
   if (value === false || value === undefined || value === null || value === "") return 0;
@@ -754,17 +764,29 @@ async function normalizeDirectPayload(moduleKey, payload, currentRow = null) {
         throw new HttpError(400, "物资分类不能为空");
       }
       await findCategoryById(categoryId);
-      const manufacturerCode = normalizeNullableText(payload.manufacturerCode ?? currentRow?.manufacturer_code);
+      const referencePriceSource = hasOwnValue(payload, "referencePrice")
+        ? payload.referencePrice
+        : currentRow?.reference_price;
+      const referencePrice = normalizeNullableNumber(referencePriceSource);
+      if (referencePrice != null && referencePrice < 0) {
+        throw new HttpError(400, "参考价不能小于 0");
+      }
+      const manufacturerCode = normalizeNullableText(
+        hasOwnValue(payload, "manufacturerCode") ? payload.manufacturerCode : currentRow?.manufacturer_code
+      );
       if (manufacturerCode) {
         await findEnterpriseByCode(manufacturerCode, "manufacturer");
       }
-      const supplierCode = normalizeNullableText(payload.supplierCode ?? currentRow?.supplier_code);
+      const supplierCode = normalizeNullableText(
+        hasOwnValue(payload, "supplierCode") ? payload.supplierCode : currentRow?.supplier_code
+      );
       if (supplierCode) {
         await findEnterpriseByCode(supplierCode, "supplier");
       }
       return {
         ...payload,
         categoryId,
+        referencePrice: referencePrice == null ? null : Number(referencePrice.toFixed(2)),
         manufacturerCode,
         supplierCode,
       };
@@ -861,7 +883,7 @@ async function normalizeDirectPayload(moduleKey, payload, currentRow = null) {
       if (!materialCode || !warehouseCode || openingQty == null) {
         throw new HttpError(400, "物资、库房和期初数量不能为空");
       }
-      if (openingQtyText.includes(".") && openingQtyText.split(".")[1].length > 2) {
+      if (decimalPlaces(openingQtyText) > 2) {
         throw new HttpError(400, "期初数量最多保留 2 位小数");
       }
       const normalizedOpeningQty = Number(openingQty.toFixed(2));

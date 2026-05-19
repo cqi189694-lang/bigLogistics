@@ -99,6 +99,7 @@
       :warning-form="warningForm"
       :warning-filters="warningFilters"
       :warehouse-status-options="warehouseStatusOptions"
+      :check-type-options="checkTypeOptions"
       :warning-status-options="warningStatusOptions"
       :warning-type-options="warningTypeOptions"
       :warehouse-options="warehouseOptions"
@@ -247,6 +248,7 @@ import WarehouseManagementSection from "../components/operations/WarehouseManage
 import { useAuth } from "../composables/useAuth";
 import { businessModulePermissions } from "../config/businessPermissions";
 import { formatDate, formatDateTime } from "../utils/date";
+import { DICTIONARY_TYPES, buildDictionaryOptionMap } from "../utils/dictionaryOptions";
 import {
   approveBusinessOrder,
   createBusinessOrder,
@@ -588,6 +590,7 @@ const overview = reactive({
   warehouses: [],
   users: [],
   organizations: [],
+  dictionaries: [],
   stats: {
     purchaseCount: 0,
     requisitionCount: 0,
@@ -685,9 +688,15 @@ const warningFilters = reactive({
 const supplierLookup = computed(() =>
   Object.fromEntries((overview.suppliers || []).map((item) => [item.code, item]))
 );
-const materialLookup = computed(() =>
-  Object.fromEntries((overview.materials || []).map((item) => [item.code, item]))
-);
+const materialLookup = computed(() => {
+  const entries = [];
+  (overview.materials || []).forEach((item) => {
+    entries.push([item.code, item]);
+    const trimmedCode = String(item.code || "").trim();
+    if (trimmedCode) entries.push([trimmedCode, { ...item, code: trimmedCode }]);
+  });
+  return Object.fromEntries(entries);
+});
 const currentConfig = computed(() => moduleConfigs[currentModule.value] || {});
 const currentTemplateConfig = computed(() => businessTemplateConfigs[currentModule.value] || null);
 const currentModuleSupportsTemplateDesign = computed(() => !!currentTemplateConfig.value);
@@ -736,10 +745,15 @@ const statCards = computed(() => [
 const currentCreateLabel = computed(() => `${currentLabel.value || "业务作业"}新增`);
 const currentWarehouseView = computed(() => warehouseViewMap[route.path] || "overview");
 const warehouseStatusOptions = [
-  { label: "正常", value: "normal" },
+  { label: "未月结", value: "unclosed" },
   { label: "预月结", value: "preClosed" },
   { label: "已月结", value: "closed" },
   { label: "暂封", value: "sealed" },
+];
+const checkTypeOptions = [
+  { label: "一键核查", value: "one-click-check" },
+  { label: "未完成业务核查", value: "pending-business" },
+  { label: "数据质量核查", value: "data-quality" },
 ];
 const warningStatusOptions = [
   { label: "待处理", value: "open" },
@@ -749,11 +763,19 @@ const warningTypeOptions = [
   { label: "低库存", value: "low" },
   { label: "超上限", value: "high" },
 ];
-const requisitionTypeOptions = [
+const fallbackRequisitionTypeOptions = [
   { label: "备货物资", value: "备货物资" },
   { label: "库存充足物资", value: "库存充足物资" },
   { label: "非备货物资", value: "非备货物资" },
 ];
+const businessDictionaryOptions = computed(() =>
+  buildDictionaryOptionMap(
+    overview.dictionaries,
+    { requisitionTypeOptions: DICTIONARY_TYPES.requisitionType },
+    { requisitionTypeOptions: fallbackRequisitionTypeOptions }
+  )
+);
+const requisitionTypeOptions = computed(() => businessDictionaryOptions.value.requisitionTypeOptions);
 const outboundTypeOptions = [
   { label: "科室领用", value: "科室领用" },
   { label: "参照请领", value: "参照请领" },
@@ -792,8 +814,17 @@ const supplierOptions = computed(() =>
 const materialOptions = computed(() =>
   (overview.materials || [])
     .filter(isEnabledRecord)
-    .map((item) => ({ label: `${item.name} / ${item.code}`, value: item.code }))
+    .map((item) => {
+      const code = String(item.code || "").trim();
+      return { label: `${item.name} / ${code}`, value: code };
+    })
 );
+
+function clearStockCaches() {
+  Object.keys(currentStockCache).forEach((key) => delete currentStockCache[key]);
+  Object.keys(warehouseStockMaterialCache).forEach((key) => delete warehouseStockMaterialCache[key]);
+}
+
 function materialOptionLabel(item, currentQty = null) {
   const base = `${item.name || item.materialName || "-"} / ${item.code || item.materialCode || "-"}`;
   return currentQty == null ? base : `${base} / 库存 ${currentQty}`;
@@ -914,7 +945,7 @@ const editorFieldOptions = computed(() => {
     return {
       requestDept: { options: departmentOptions.value, showSearch: true },
       requestUser: { options: activeUserOptions.value, showSearch: true },
-      requisitionType: { options: requisitionTypeOptions, showSearch: true },
+      requisitionType: { options: requisitionTypeOptions.value, showSearch: true },
       parentWarehouse: { options: warehouseOptions.value, showSearch: true },
       relatedHistoryNo: { options: requisitionHistoryOrderOptions.value, showSearch: true },
     };
@@ -984,7 +1015,7 @@ const currentQueryFields = computed(() => {
   if (currentModule.value === "requisition") {
     return [
       { key: "requestDept", label: "请领部门" },
-      { key: "requisitionType", label: "请领类型" },
+      { key: "requisitionType", label: "请领类型", type: "select", options: requisitionTypeOptions.value, showSearch: true },
       { key: "requestUser", label: "请领人" },
     ];
   }
@@ -1458,6 +1489,7 @@ function statusLabel(status) {
     success: "成功",
     failed: "失败",
     reversed: "已反月结",
+    unclosed: "未月结",
     normal: "正常",
     preClosed: "预月结",
     closed: "已月结",
@@ -1503,6 +1535,7 @@ function outboundTypeLabel(type, mode) {
 
 function warehouseStatusLabel(status) {
   return {
+    unclosed: "未月结",
     normal: "正常",
     preClosed: "预月结",
     closed: "已月结",
@@ -1512,6 +1545,7 @@ function warehouseStatusLabel(status) {
 
 function warehouseStatusColor(status) {
   return {
+    unclosed: "default",
     normal: "green",
     preClosed: "gold",
     closed: "blue",
@@ -1561,7 +1595,7 @@ function approvalProgressLabel(order) {
   if (order.status === "rejected") return "已驳回";
   if (order.status === "approving") {
     const approvers = Array.isArray(order.pendingApprovers) ? order.pendingApprovers.filter(Boolean) : [];
-    const nodeText = order.pendingApprovalNode ? `节点${order.pendingApprovalNode}` : "待审核";
+    const nodeText = order.pendingApprovalNodeName || (order.pendingApprovalNode ? `节点${order.pendingApprovalNode}` : "待审核");
     return approvers.length ? `${nodeText} / ${approvers.join("、")}` : nodeText;
   }
   return "-";
@@ -1955,7 +1989,7 @@ async function openAuditIssue(issue) {
   }
 
   if (route.path === targetPath) {
-    await inspectOrderByOrderNo(issue.orderNo);
+    await inspectOrderByRoute(issue.orderNo);
     return;
   }
 
@@ -1982,14 +2016,14 @@ function handleWorkbenchModuleChange(moduleKey) {
 }
 
 async function loadOverview() {
-  Object.keys(currentStockCache).forEach((key) => delete currentStockCache[key]);
-  Object.keys(warehouseStockMaterialCache).forEach((key) => delete warehouseStockMaterialCache[key]);
+  clearStockCaches();
   const data = await fetchBusinessOverview();
   overview.materials = data.materials || [];
   overview.suppliers = data.suppliers || [];
   overview.warehouses = data.warehouses || [];
   overview.users = data.users || [];
   overview.organizations = data.organizations || [];
+  overview.dictionaries = data.dictionaries || [];
   overview.stats = data.stats || overview.stats;
   syncWarehouseSelections();
 }
@@ -2101,8 +2135,11 @@ async function reloadCurrentView() {
   try {
     if (showWorkbench.value) {
       await Promise.all([loadOverview(), loadOrders(), loadLogs(), loadWorkflow()]);
-      if (route.query.inspectOrderNo) {
-        await inspectOrderByOrderNo(String(route.query.inspectOrderNo));
+      if (route.query.inspectOrderNo || route.query.inspectOrderId) {
+        await inspectOrderByRoute(
+          route.query.inspectOrderNo ? String(route.query.inspectOrderNo) : "",
+          route.query.inspectOrderId ? String(route.query.inspectOrderId) : ""
+        );
       }
       return;
     }
@@ -2116,6 +2153,7 @@ async function openCreate() {
   if (!showWorkbench.value) return;
   error.value = "";
   modalError.value = "";
+  clearStockCaches();
   if (["purchase", "requisition", "stockOut"].includes(currentModule.value)) {
     try {
       await loadRequisitionReferences();
@@ -2147,6 +2185,7 @@ async function openEdit(order) {
   error.value = "";
   modalError.value = "";
   try {
+    clearStockCaches();
     if (["purchase", "requisition", "stockOut"].includes(currentModule.value)) await loadRequisitionReferences();
     if (["stockOut", "returnOrder"].includes(currentModule.value)) await loadStockInReferences();
     if (currentModule.value === "stockIn") await loadPurchaseReferences();
@@ -2182,21 +2221,25 @@ async function inspectOrder(id) {
   }
 }
 
-async function inspectOrderByOrderNo(orderNo) {
-  if (!orderNo || !showWorkbench.value) return;
+async function inspectOrderByRoute(orderNo, orderId = "") {
+  if ((!orderNo && !orderId) || !showWorkbench.value) return;
 
   try {
-    const matchedOrder = orders.value.find((item) => item.orderNo === orderNo);
+    const matchedOrder = orders.value.find(
+      (item) => item.orderNo === orderNo || String(item.id || "") === String(orderId || "")
+    );
     if (matchedOrder?.id != null) {
       await inspectOrder(matchedOrder.id);
       await clearInspectOrderQuery();
       return;
     }
 
-    const rows = await fetchBusinessOrders(currentModule.value, { keyword: orderNo });
-    const targetOrder = (rows || []).find((item) => item.orderNo === orderNo);
+    const rows = await fetchBusinessOrders(currentModule.value, orderNo ? { keyword: orderNo } : {});
+    const targetOrder = (rows || []).find(
+      (item) => item.orderNo === orderNo || String(item.id || "") === String(orderId || "")
+    );
     if (!targetOrder?.id) {
-      message.warning(`未找到单据：${orderNo}`);
+      message.warning(`未找到单据：${orderNo || orderId}`);
       await clearInspectOrderQuery();
       return;
     }
@@ -2211,9 +2254,10 @@ async function inspectOrderByOrderNo(orderNo) {
 }
 
 async function clearInspectOrderQuery() {
-  if (!route.query.inspectOrderNo) return;
+  if (!route.query.inspectOrderNo && !route.query.inspectOrderId) return;
   const nextQuery = { ...route.query };
   delete nextQuery.inspectOrderNo;
+  delete nextQuery.inspectOrderId;
   await router.replace({ path: route.path, query: nextQuery });
 }
 
@@ -2282,12 +2326,23 @@ function isActiveMaterialCode(code) {
   return (overview.materials || []).some((item) => item.code === code && isEnabledRecord(item));
 }
 
-async function loadWarehouseStockMaterials(warehouseCode) {
+function cacheWarehouseStockMaterials(warehouseCode, rows = []) {
+  const normalizedWarehouseCode = String(warehouseCode || "").trim();
+  if (!normalizedWarehouseCode) return;
+  warehouseStockMaterialCache[normalizedWarehouseCode] = Array.isArray(rows) ? rows : [];
+  warehouseStockMaterialCache[normalizedWarehouseCode].forEach((item) => {
+    const materialCode = String(item?.materialCode || "").trim();
+    if (!materialCode) return;
+    currentStockCache[currentStockCacheKey(materialCode, normalizedWarehouseCode)] = Number(item.currentQty || 0);
+  });
+}
+
+async function loadWarehouseStockMaterials(warehouseCode, force = false) {
   const normalizedWarehouseCode = String(warehouseCode || "").trim();
   if (!normalizedWarehouseCode) return [];
-  if (warehouseStockMaterialCache[normalizedWarehouseCode]) return warehouseStockMaterialCache[normalizedWarehouseCode];
+  if (!force && warehouseStockMaterialCache[normalizedWarehouseCode]) return warehouseStockMaterialCache[normalizedWarehouseCode];
   const rows = await fetchWarehouseStockMaterials({ warehouseCode: normalizedWarehouseCode });
-  warehouseStockMaterialCache[normalizedWarehouseCode] = Array.isArray(rows) ? rows : [];
+  cacheWarehouseStockMaterials(normalizedWarehouseCode, rows);
   return warehouseStockMaterialCache[normalizedWarehouseCode];
 }
 
@@ -2314,7 +2369,7 @@ function clearUnavailableWarehouseMaterials(rows) {
   if (clearedCount) message.warning("已移除不属于当前库房库存的物资，请重新选择");
 }
 
-async function refreshWarehouseScopedMaterials() {
+async function refreshWarehouseScopedMaterials(force = false) {
   if (!modal.visible || !warehouseScopedMaterialModuleKeys.has(currentModule.value)) return;
   const warehouseCode = modal.form?.warehouseCode;
   if (!warehouseCode) {
@@ -2323,7 +2378,7 @@ async function refreshWarehouseScopedMaterials() {
     });
     return;
   }
-  const rows = await loadWarehouseStockMaterials(warehouseCode);
+  const rows = await loadWarehouseStockMaterials(warehouseCode, force);
   if (modal.form?.warehouseCode !== warehouseCode) return;
   clearUnavailableWarehouseMaterials(rows);
 }
@@ -2332,9 +2387,22 @@ function currentStockCacheKey(materialCode, warehouseCode) {
   return `${warehouseCode || ""}::${materialCode || ""}`;
 }
 
+function cachedWarehouseStockQuantity(materialCode, warehouseCode) {
+  const rows = warehouseStockMaterialCache[String(warehouseCode || "").trim()] || [];
+  const row = rows.find((item) => String(item.materialCode || "") === String(materialCode || ""));
+  if (!row) return null;
+  const quantity = Number(row.currentQty);
+  return Number.isFinite(quantity) ? quantity : 0;
+}
+
 async function resolveCurrentStockQuantity(materialCode, warehouseCode) {
   if (!materialCode || !warehouseCode) return null;
   const key = currentStockCacheKey(materialCode, warehouseCode);
+  const warehouseCachedQty = cachedWarehouseStockQuantity(materialCode, warehouseCode);
+  if (warehouseCachedQty != null) {
+    currentStockCache[key] = warehouseCachedQty;
+    return warehouseCachedQty;
+  }
   if (Object.prototype.hasOwnProperty.call(currentStockCache, key)) return currentStockCache[key];
   const data = await fetchCurrentStock({ materialCode, warehouseCode });
   const quantity = Number(data.currentQty || 0);
@@ -2636,7 +2704,7 @@ async function handleEditorFieldChange(key) {
 
   if (key === "warehouseCode" && warehouseScopedMaterialModuleKeys.has(currentModule.value)) {
     try {
-      await refreshWarehouseScopedMaterials();
+      await refreshWarehouseScopedMaterials(true);
     } catch (err) {
       modalError.value = `库房物资刷新失败：${err.message}`;
     }
@@ -3400,6 +3468,7 @@ async function runCheck() {
       warehouseCode: auditForm.scope === "warehouse" ? auditForm.warehouseCode : undefined,
       month: auditForm.month,
       scope: auditForm.scope,
+      checkType: auditForm.checkType,
       actor: actionActor.value || "system",
     });
     message.success("核查完成");
@@ -3441,6 +3510,10 @@ function submitMonthlyAction() {
 
 function buildDetailSummaryItems(detail) {
   if (!detail) return [];
+  const stockCheckQuantityTotal = (detail.lines || []).reduce(
+    (sum, line) => sum + Number(line.actualQuantity ?? line.quantity ?? 0),
+    0
+  );
   const common = [
     { label: "单号", value: detail.orderNo },
     { label: "状态", value: statusLabel(detail.status) },
@@ -3505,7 +3578,7 @@ function buildDetailSummaryItems(detail) {
       { label: "盘点人", value: detail.checker },
       { label: "盘点日期", value: formatDate(detail.checkDate) },
       { label: "盘点结果", value: checkResultLabel(checkResultValue(detail)) },
-      { label: "盘点物资总数量", value: detail.totalQuantity },
+      { label: "盘点数量总和", value: stockCheckQuantityTotal },
       { label: "差异金额", value: detail.differenceAmount ?? detail.totalAmount },
       { label: "盘点条目", value: detail.lines?.length },
     ];
@@ -3529,7 +3602,8 @@ function buildDetailSummaryItems(detail) {
       { label: "报损人", value: detail.lossPerson },
       { label: "报损日期", value: formatDate(detail.lossDate) },
       { label: "报损原因", value: detail.reason },
-      { label: "总金额", value: detail.totalAmount },
+      { label: "报损总数量", value: detail.totalQuantity },
+      { label: "报损总金额", value: detail.totalAmount },
     ];
   }
   return [
@@ -3539,7 +3613,8 @@ function buildDetailSummaryItems(detail) {
     { label: "报溢人", value: detail.overflowPerson },
     { label: "报溢日期", value: formatDate(detail.overflowDate) },
     { label: "报溢原因", value: detail.reason },
-    { label: "总金额", value: detail.totalAmount },
+    { label: "报溢总数量", value: detail.totalQuantity },
+    { label: "报溢总金额", value: detail.totalAmount },
   ];
 }
 

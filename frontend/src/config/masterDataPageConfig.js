@@ -204,7 +204,7 @@ export const masterDataPageConfigs = {
     allowBatchToggle: true,
     allowRowStatus: true,
     allowDelete: true,
-    supportKeys: ["material-categories", "enterprise-dict"],
+    supportKeys: ["material-categories", "enterprise-dict", "base-dictionaries"],
     queryFields: [
       { key: "code", label: "物资编码", type: "input", placeholder: "请输入物资编码" },
       { key: "name", label: "物资名称", type: "input", placeholder: "请输入物资名称" },
@@ -230,8 +230,8 @@ export const masterDataPageConfigs = {
       { key: "code", label: "物资编码", type: "input", required: true },
       { key: "name", label: "物资名称", type: "input", required: true },
       { key: "specification", label: "规格", type: "input" },
-      { key: "unit", label: "最小单位", type: "input" },
-      { key: "packageUnit", label: "包装单位", type: "input" },
+      { key: "unit", label: "最小单位", type: "select", optionsKey: "unitOptions" },
+      { key: "packageUnit", label: "包装单位", type: "select", optionsKey: "unitOptions" },
       { key: "packageDescription", label: "包装说明", type: "input" },
       { key: "brand", label: "品牌", type: "input" },
       { key: "categoryId", label: "物资分类", type: "select", required: true, optionsKey: "categoryOptions" },
@@ -343,14 +343,12 @@ export const masterDataPageConfigs = {
     allowBatchToggle: true,
     allowRowStatus: true,
     queryFields: [
-      { key: "code", label: "字典编码", type: "input", placeholder: "请输入字典编码" },
       { key: "name", label: "字典名称", type: "input", placeholder: "请输入字典名称" },
       { key: "dictType", label: "字典类型", type: "select", options: dictionaryTypeOptions },
       { key: "dictSource", label: "字典来源", type: "select", options: dictionarySourceOptions },
       { key: "status", label: "状态", type: "select", options: statusOptions },
     ],
     columns: [
-      { title: "字典编码", key: "code", dataIndex: "code", sorter: true },
       { title: "字典名称", key: "name", dataIndex: "name", sorter: true },
       { title: "字典类型", key: "dictType", dataIndex: "dictType" },
       { title: "字典来源", key: "dictSourceLabel", dataIndex: "dictSourceLabel" },
@@ -358,7 +356,6 @@ export const masterDataPageConfigs = {
       { title: "更新时间", key: "updateTime", dataIndex: "updateTime", sorter: true, width: 180 },
     ],
     formFields: [
-      { key: "code", label: "字典编码", type: "input", required: true },
       { key: "name", label: "字典名称", type: "input", required: true },
       { key: "dictType", label: "字典类型", type: "select", required: true, options: dictionaryTypeOptions },
       { key: "dictSource", label: "字典来源", type: "select", required: true, options: dictionarySourceOptions },

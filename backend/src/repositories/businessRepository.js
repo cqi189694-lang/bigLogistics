@@ -4,6 +4,7 @@ import { syncOrderSnapshotToDb } from "../services/businessDirectService.js";
 
 const {
   MaterialArchive,
+  MaterialCategory,
   EnterpriseArchive,
   FirstWarehouseArchive,
   InventoryOpening,
@@ -436,12 +437,13 @@ function flagAsNumber(value) {
 }
 
 function mapWarehouseSummary(item) {
+  const rawStatus = item.warehouse_status || "normal";
   return {
     code: item.warehouse_code,
     name: item.warehouse_name,
     manager: item.manager_user_id,
-    status: item.warehouse_status || "normal",
-    monthlyState: item.warehouse_status || "unclosed",
+    status: rawStatus === "normal" ? "unclosed" : rawStatus,
+    monthlyState: rawStatus === "normal" ? "unclosed" : rawStatus,
     lastMonthlyTime: toIso(item.last_monthly_time),
     sealUntil: toIso(item.seal_end_time),
     receiveConfirmFlag: flagAsNumber(item.receive_confirm_flag),
@@ -708,6 +710,7 @@ function buildMaterialRows(materials, openings, changeLogs) {
       stockAmount: round2(opening.amount + change.amount),
       isStocked: 1,
       category: item.category_id,
+      categoryName: item.category?.category_name || "",
     };
   });
 }
@@ -735,7 +738,11 @@ export async function readBusinessDb() {
     lossBucket,
     overflowBucket,
   ] = await Promise.all([
-    MaterialArchive.findAll({ where: { delete_flag: 0 }, order: [["id", "ASC"]] }),
+    MaterialArchive.findAll({
+      where: { delete_flag: 0 },
+      include: [{ model: MaterialCategory, as: "category", attributes: ["category_name"], required: false }],
+      order: [["id", "ASC"]],
+    }),
     InventoryOpening.findAll({ where: { delete_flag: 0 }, order: [["id", "ASC"]] }),
     InventoryChangeLog.findAll({ order: [["id", "ASC"]] }),
     EnterpriseArchive.findAll({ where: { delete_flag: 0, enterprise_type: "supplier" }, order: [["id", "ASC"]] }),

@@ -210,11 +210,11 @@
                   <strong>{{ detailLineRows.length }}</strong>
                 </div>
                 <div>
-                  <span>入库总数量</span>
+                  <span>{{ detailAmountSummaryLabels.quantity }}</span>
                   <strong>{{ formatNumber(detailTotalQuantity) }}</strong>
                 </div>
                 <div>
-                  <span>入库总金额</span>
+                  <span>{{ detailAmountSummaryLabels.amount }}</span>
                   <strong>{{ formatMoney(detailTotalAmount) }}</strong>
                 </div>
               </div>
@@ -528,8 +528,25 @@ function normalizeDetailLine(line, index) {
 const detailLineRows = computed(() =>
   (props.selectedOrderDetail?.lines || []).map((line, index) => normalizeDetailLine(line, index))
 );
+
+const detailAmountSummaryLabels = computed(() => {
+  const maps = {
+    stockIn: { quantity: "入库总数量", amount: "入库总金额" },
+    stockOut: { quantity: "出库总数量", amount: "出库总金额" },
+    stockCheck: { quantity: "盘点总数量", amount: "差异金额" },
+    returnOrder: { quantity: "退货总数量", amount: "退货总金额" },
+    lossOrder: { quantity: "报损总数量", amount: "报损总金额" },
+    overflowOrder: { quantity: "报溢总数量", amount: "报溢总金额" },
+  };
+  return maps[props.currentModule] || { quantity: "总数量", amount: "总金额" };
+});
+
 const detailTotalQuantity = computed(() =>
-  Number(props.selectedOrderDetail?.totalQuantity ?? detailLineRows.value.reduce((sum, line) => sum + Number(line.quantity || 0), 0))
+  Number(
+    props.currentModule === "stockCheck"
+      ? detailLineRows.value.reduce((sum, line) => sum + Number(line.quantity || 0), 0)
+      : props.selectedOrderDetail?.totalQuantity ?? detailLineRows.value.reduce((sum, line) => sum + Number(line.quantity || 0), 0)
+  )
 );
 const detailTotalAmount = computed(() =>
   Number(
@@ -674,6 +691,30 @@ function timelineTitle(item) {
   }[item?.label] || (/[\u3400-\u9fff]/.test(String(item?.label || "")) ? item.label : "-");
 }
 
+function workflowNodeDisplayName(nodeOrder) {
+  const nodeNumber = Number(nodeOrder);
+  if (!Number.isFinite(nodeNumber)) return "";
+  const approval = (props.timelineData?.approvals || []).find((item) => Number(item.approvalNode) === nodeNumber);
+  const nodeName = String(approval?.nodeName || "").trim();
+  return nodeName || `节点 ${nodeNumber}`;
+}
+
+function approvedWorkflowNodeDisplayName(item) {
+  const approvals = (props.timelineData?.approvals || [])
+    .filter((approval) => approval.approvalResult === "approved")
+    .sort((left, right) => Number(right.approvalNode || 0) - Number(left.approvalNode || 0));
+  if (!approvals.length) return "";
+  const actor = String(item?.actor || "").trim();
+  const time = String(item?.time || "").slice(0, 19);
+  const matched = approvals.find((approval) =>
+    (!actor || String(approval.actor || "").trim() === actor) &&
+    (!time || String(approval.approvalTime || "").slice(0, 19) === time)
+  );
+  const approval = matched || approvals[0];
+  const nodeName = String(approval?.nodeName || "").trim();
+  return nodeName || workflowNodeDisplayName(approval?.approvalNode);
+}
+
 function translateTimelineRemark(item) {
   const rawRemark = String(item?.remark || "").trim();
   if (!rawRemark) return "";
@@ -690,16 +731,33 @@ function translateTimelineRemark(item) {
   if (rawRemark === "Order updated") return "单据已更新";
   if (rawRemark === "Order deleted") return "单据已删除";
   if (rawRemark === "Submitted to workflow") return "已提交审批流程";
-  if (rawRemark === "Approved") return "审批通过";
+  if (item?.action === "approved") {
+    const nodeName = approvedWorkflowNodeDisplayName(item);
+    const normalizedRemark = rawRemark === "Approved" || rawRemark === "审批通过" ? "" : rawRemark;
+    if (nodeName && !rawRemark.includes(nodeName)) {
+      return `${nodeName} 已通过${normalizedRemark ? `：${normalizedRemark}` : ""}`;
+    }
+    if (rawRemark === "Approved") return "审批通过";
+  }
 
   const waitingMatch = rawRemark.match(/^Node\s+(\d+)\s+approved\s+by\s+(.+),\s+waiting\s+for\s+others$/i);
   if (waitingMatch) {
-    return `第 ${waitingMatch[1]} 节点已由 ${waitingMatch[2]} 审批通过，等待其他审批人`;
+    return `${workflowNodeDisplayName(waitingMatch[1])} 已由 ${waitingMatch[2]} 审批通过，等待其他审批人`;
   }
 
   const approvedMatch = rawRemark.match(/^Node\s+(\d+)\s+approved$/i);
   if (approvedMatch) {
-    return `第 ${approvedMatch[1]} 节点审批通过`;
+    return `${workflowNodeDisplayName(approvedMatch[1])} 审批通过`;
+  }
+
+  const waitingChineseMatch = rawRemark.match(/^节点\s*(\d+)\s*已通过，等待其他审批人$/);
+  if (waitingChineseMatch) {
+    return `${workflowNodeDisplayName(waitingChineseMatch[1])} 已通过，等待其他审批人`;
+  }
+
+  const approvedChineseMatch = rawRemark.match(/^节点\s*(\d+)\s*已通过$/);
+  if (approvedChineseMatch) {
+    return `${workflowNodeDisplayName(approvedChineseMatch[1])} 已通过`;
   }
 
   const stockOutMatch = rawRemark.match(/^Stock-out\s+(.+)\s+approved$/i);

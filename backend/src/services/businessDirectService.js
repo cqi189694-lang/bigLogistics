@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Op } from "sequelize";
+import { Op, col, fn, where as sequelizeWhere } from "sequelize";
 import models, { sequelize } from "../models/index.js";
 import { HttpError } from "../utils/httpError.js";
 import { listWorkflowMap } from "./workflowService.js";
@@ -9,6 +9,7 @@ import { listWorkflowMap } from "./workflowService.js";
 const {
   MaterialArchive,
   MaterialCategory,
+  BaseDictionary,
   EnterpriseArchive,
   FirstWarehouseArchive,
   StockWarningConfig,
@@ -275,7 +276,7 @@ const orderSpecs = {
     statusField: "check_status",
     toRow(order) {
       return {
-        check_no: order.orderNo,
+        check_no: order.checkNo || order.orderNo,
         warehouse_code: order.warehouseCode || null,
         check_date: order.checkDate ? new Date(order.checkDate) : null,
         checker: order.checker || null,
@@ -289,12 +290,16 @@ const orderSpecs = {
       return {
         id: row.id,
         orderNo: row.check_no,
+        checkNo: row.check_no,
         mode: "manual",
         status: row.check_status,
         warehouseCode: row.warehouse_code,
+        checkDate: toIso(row.check_date).slice(0, 10),
         checker: row.checker,
         totalQuantity: Number(row.material_total_count || 0),
         totalAmount: Number(row.difference_total_amount || 0),
+        differenceAmount: Number(row.difference_total_amount || 0),
+        remark: row.remark || "",
         createTime: toIso(row.create_time),
         updateTime: toIso(row.update_time),
       };
@@ -329,7 +334,7 @@ const orderSpecs = {
     statusField: "return_status",
     toRow(order) {
       return {
-        return_no: order.orderNo,
+        return_no: order.returnNo || order.orderNo,
         supplier_code: order.supplierCode || null,
         dept_code: order.purchaseDept || null,
         warehouse_code: order.warehouseCode || null,
@@ -345,13 +350,17 @@ const orderSpecs = {
       return {
         id: row.id,
         orderNo: row.return_no,
+        returnNo: row.return_no,
         mode: "manual",
         status: row.return_status,
+        supplierCode: row.supplier_code,
         purchaseDept: row.dept_code,
         returnPerson: row.return_person,
+        returnDate: toIso(row.return_date).slice(0, 10),
         warehouseCode: row.warehouse_code,
         totalQuantity: Number(row.total_quantity || 0),
         totalAmount: Number(row.total_amount || 0),
+        remark: row.remark || "",
         createTime: toIso(row.create_time),
         updateTime: toIso(row.update_time),
       };
@@ -392,11 +401,11 @@ const orderSpecs = {
     statusField: "loss_status",
     toRow(order) {
       return {
-        loss_no: order.orderNo,
+        loss_no: order.lossNo || order.orderNo,
         warehouse_code: order.warehouseCode || null,
         loss_date: order.lossDate ? new Date(order.lossDate) : null,
         loss_person: order.lossPerson || null,
-        loss_reason: order.lossReason || order.reason || null,
+        loss_reason: order.reason || order.lossReason || null,
         loss_status: order.status || "draft",
         total_quantity: Number(order.totalQuantity || 0),
         total_amount: Number(order.totalAmount || 0),
@@ -417,6 +426,7 @@ const orderSpecs = {
         warehouseCode: row.warehouse_code,
         totalQuantity: Number(row.total_quantity || 0),
         totalAmount: Number(row.total_amount || 0),
+        remark: row.remark || "",
         createTime: toIso(row.create_time),
         updateTime: toIso(row.update_time),
       };
@@ -445,11 +455,11 @@ const orderSpecs = {
     statusField: "overflow_status",
     toRow(order) {
       return {
-        overflow_no: order.orderNo,
+        overflow_no: order.overflowNo || order.orderNo,
         warehouse_code: order.warehouseCode || null,
         overflow_date: order.overflowDate ? new Date(order.overflowDate) : null,
         overflow_person: order.overflowPerson || null,
-        overflow_reason: order.overflowReason || order.reason || null,
+        overflow_reason: order.reason || order.overflowReason || null,
         overflow_status: order.status || "draft",
         total_quantity: Number(order.totalQuantity || 0),
         total_amount: Number(order.totalAmount || 0),
@@ -470,6 +480,7 @@ const orderSpecs = {
         warehouseCode: row.warehouse_code,
         totalQuantity: Number(row.total_quantity || 0),
         totalAmount: Number(row.total_amount || 0),
+        remark: row.remark || "",
         createTime: toIso(row.create_time),
         updateTime: toIso(row.update_time),
       };
@@ -725,23 +736,46 @@ function normalizeText(value, max, fieldName, required = false) {
   return text;
 }
 
+function materialCodeWhere(value) {
+  const rawCode = String(value ?? "");
+  const trimmedCode = rawCode.trim();
+  return {
+    [Op.or]: [
+      { material_code: rawCode },
+      sequelizeWhere(fn("TRIM", col("material_code")), trimmedCode),
+    ],
+  };
+}
+
 async function getWorkflowSnapshot() {
   return listWorkflowMap("business");
 }
 
 async function getMaterialByCode(code) {
   return MaterialArchive.findOne({
-    where: { material_code: code, delete_flag: 0 },
+    where: { [Op.and]: [materialCodeWhere(code)], delete_flag: 0 },
   });
 }
 
 async function getMaterialMap(codes) {
-  const normalized = Array.from(new Set((codes || []).filter(Boolean)));
+  const normalized = Array.from(new Set((codes || []).filter(Boolean).map((item) => String(item))));
   if (!normalized.length) return new Map();
+  const trimmed = Array.from(new Set(normalized.map((item) => item.trim()).filter(Boolean)));
   const rows = await MaterialArchive.findAll({
-    where: { material_code: { [Op.in]: normalized }, delete_flag: 0 },
+    where: {
+      [Op.or]: [
+        { material_code: { [Op.in]: normalized } },
+        sequelizeWhere(fn("TRIM", col("material_code")), { [Op.in]: trimmed }),
+      ],
+      delete_flag: 0,
+    },
   });
-  return new Map(rows.map((row) => [row.material_code, row]));
+  const result = new Map();
+  rows.forEach((row) => {
+    result.set(row.material_code, row);
+    result.set(String(row.material_code || "").trim(), row);
+  });
+  return result;
 }
 
 function materialNameOf(row) {
@@ -760,12 +794,13 @@ function flagAsNumber(value) {
 }
 
 function mapWarehouseSummary(item) {
+  const rawStatus = item.warehouse_status || "normal";
   return {
     code: item.warehouse_code,
     name: item.warehouse_name,
     manager: item.manager_user_id,
-    status: item.warehouse_status || "normal",
-    monthlyState: item.warehouse_status || "unclosed",
+    status: rawStatus === "normal" ? "unclosed" : rawStatus,
+    monthlyState: rawStatus === "normal" ? "unclosed" : rawStatus,
     lastMonthlyTime: toIso(item.last_monthly_time),
     sealUntil: toIso(item.seal_end_time),
     receiveConfirmFlag: flagAsNumber(item.receive_confirm_flag),
@@ -954,6 +989,7 @@ function mapCheckReport(row) {
     checkTime: toIso(row.create_time),
     scope: row.check_scope || "all",
     warehouseCode: row.warehouse_code || "",
+    checkType: row.check_type || "one-click-check",
     month: content.month || "",
     result: row.check_result || "normal",
     issues: content.issues || [],
@@ -1026,14 +1062,16 @@ async function sumDetailQuantity(mainModel, detailModel, idField, mainWhere, mat
   const mains = await mainModel.findAll({ where: { delete_flag: 0, ...mainWhere } });
   const ids = mains.map((item) => item.id);
   if (!ids.length) return 0;
-  const details = await detailModel.findAll({ where: { [idField]: { [Op.in]: ids }, material_code: materialCode } });
+  const details = await detailModel.findAll({
+    where: { [idField]: { [Op.in]: ids }, [Op.and]: [materialCodeWhere(materialCode)] },
+  });
   return details.reduce((sum, row) => sum + Number(row[quantityField] || 0), 0);
 }
 
 export async function getCurrentStockQty(materialCode, warehouseCode) {
   const openings = await InventoryOpening.findAll({
     where: {
-      material_code: materialCode,
+      [Op.and]: [materialCodeWhere(materialCode)],
       warehouse_code: warehouseCode,
       audit_status: { [Op.in]: Array.from(COMPLETED_STATUSES) },
       delete_flag: 0,
@@ -1108,9 +1146,10 @@ export async function listWarehouseStockMaterialsDirect(warehouseCode) {
   });
 
   const rows = await Promise.all(materials.map(async (item) => {
-    const currentQty = await getCurrentStockQty(item.material_code, normalizedWarehouseCode);
+    const materialCode = String(item.material_code || "").trim();
+    const currentQty = await getCurrentStockQty(materialCode, normalizedWarehouseCode);
     return {
-      materialCode: item.material_code,
+      materialCode,
       name: item.material_name,
       specification: item.specification,
       unit: item.unit,
@@ -1458,6 +1497,7 @@ export async function getBusinessOverviewDirect() {
     materials,
     suppliers,
     warehouses,
+    dictionaries,
     purchaseCount,
     requisitionCount,
     stockInCount,
@@ -1479,6 +1519,7 @@ export async function getBusinessOverviewDirect() {
     }),
     EnterpriseArchive.findAll({ where: { delete_flag: 0, enterprise_type: "supplier" }, order: [["id", "DESC"]] }),
     FirstWarehouseArchive.findAll({ where: { delete_flag: 0 }, order: [["id", "DESC"]] }),
+    BaseDictionary.findAll({ where: { delete_flag: 0, status: 1 }, order: [["id", "DESC"]] }),
     ProcurementOrder.count({ where: { delete_flag: 0 } }),
     DepartmentMaterialApply.count({ where: { delete_flag: 0 } }),
     FirstWarehouseInbound.count({ where: { delete_flag: 0 } }),
@@ -1547,6 +1588,16 @@ export async function getBusinessOverviewDirect() {
       parentId: item.parent_id,
     })),
     warehouses: (await Promise.all(warehouses.map((item) => ensureWarehouseSealState(item)))).map(mapWarehouseSummary),
+    dictionaries: dictionaries.map((item) => ({
+      id: item.id,
+      code: item.dict_code,
+      name: item.dict_name,
+      dictType: item.dict_type,
+      dictSource: item.dict_source || "",
+      status: item.status,
+      enabled: item.status,
+      remark: item.remark || "",
+    })),
     workflows,
     stats: {
       purchaseCount,
@@ -1772,18 +1823,19 @@ export async function runOneClickCheckDirect(payload = {}) {
   const month = String(payload.month || "").trim();
   const warehouseCode = String(payload.warehouseCode || "").trim();
   const scope = payload.scope || (warehouseCode ? "warehouse" : "all");
+  const checkType = String(payload.checkType || "one-click-check").trim();
   const scopedWarehouseCode = scope === "warehouse" ? warehouseCode : "";
   if (scope === "warehouse" && !(await getWarehouseByCode(scopedWarehouseCode))) {
     throw new HttpError(400, "库房不存在或已停用");
   }
-  const pendingIssues = await buildPendingIssues(month, scopedWarehouseCode);
-  const dataIssues = await buildDataQualityIssues(month, scopedWarehouseCode);
+  const pendingIssues = checkType === "data-quality" ? [] : await buildPendingIssues(month, scopedWarehouseCode);
+  const dataIssues = checkType === "pending-business" ? [] : await buildDataQualityIssues(month, scopedWarehouseCode);
   const businessCount = await countScopedBusinessRows(month, scopedWarehouseCode);
   const issues = [...pendingIssues, ...dataIssues];
   const row = await WarehouseCheckReport.create({
     check_scope: scope,
     warehouse_code: scopedWarehouseCode || null,
-    check_type: "one-click-check",
+    check_type: checkType,
     check_result: issues.length ? "abnormal" : "normal",
     abnormal_count: issues.length,
     report_content: JSON.stringify({ month, businessCount, issues }),
@@ -1883,18 +1935,33 @@ export async function runMonthlyActionDirect(payload = {}, currentUser = null) {
     });
   } else if (action === "reverse") {
     const reportRemoved = await removeMonthlyReportFile(latestAction.report_url);
-    await latestAction.update({
-      monthly_status: "reversed",
-      report_url: "",
-      remark: [
-        latestAction.remark,
-        normalizeText(payload.remark, 100, "Monthly remark") || "\u53cd\u6708\u7ed3",
-        reportRemoved
-          ? "\u6b63\u5f0f\u6708\u7ed3\u62a5\u8868\u5df2\u5220\u9664"
-          : "\u6b63\u5f0f\u6708\u7ed3\u62a5\u8868\u672a\u627e\u5230",
-      ].filter(Boolean).join(" / "),
+    const reversedRecordId = latestAction.id;
+    await latestAction.destroy();
+    const previousClosed = await getLatestClosedMonth(warehouseCode);
+    await warehouse.update({
+      warehouse_status: "normal",
+      last_monthly_time: previousClosed?.operate_time || null,
+      update_time: now(),
     });
-    await warehouse.update({ warehouse_status: "normal", update_time: now() });
+    await appendBusinessLog(
+      "monthlyAction",
+      "warehouse",
+      reversedRecordId,
+      `${warehouseCode}:reverse:${month}:${reportRemoved ? "report-removed" : "report-missing"}`,
+      actor
+    );
+    return {
+      id: reversedRecordId,
+      warehouseCode,
+      month,
+      action,
+      actor,
+      status: "success",
+      operateTime: now().toISOString(),
+      remark: normalizeText(payload.remark, 100, "Monthly remark") || "反月结",
+      reportUrl: "",
+      deleteFlag: 0,
+    };
   } else if (action === "seal") {
     await warehouse.update({
       warehouse_status: "sealed",
@@ -2037,10 +2104,16 @@ export async function syncOrderSnapshotToDb(moduleKey, order, approvals = []) {
 
   const payload = spec.toRow(order);
   return sequelize.transaction(async (transaction) => {
-    const existing = await spec.model.findOne({
-      where: { [spec.whereKey]: order.orderNo },
-      transaction,
-    });
+    let existing = null;
+    if (order.id != null) {
+      existing = await spec.model.findOne({ where: { id: Number(order.id) }, transaction });
+    }
+    if (!existing) {
+      existing = await spec.model.findOne({
+        where: { [spec.whereKey]: order.orderNo },
+        transaction,
+      });
+    }
 
     if (!existing) {
       const row = await spec.model.create(

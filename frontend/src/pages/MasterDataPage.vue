@@ -361,6 +361,7 @@ import { createModuleRecord, createTemplate, deleteModuleRecord, fetchAllModuleR
 import UnifiedPrintDialog from "../components/print/UnifiedPrintDialog.vue";
 import { masterDataPageConfigs } from "../config/masterDataPageConfig";
 import { useAuth } from "../composables/useAuth";
+import { DICTIONARY_TYPES, buildDictionaryOptionMap } from "../utils/dictionaryOptions";
 import { bizStatusColor, bizStatusLabel, buildCategoryTree, buildDefaultForm, buildPayload, collectCategoryDescendants, documentRulePreviewText, documentRuleSerialText, enrichRecord, filterSelectOption, formatMoney, matchesFixedFilters, sortRows } from "../utils/masterDataPage";
 import { formatDateByKey } from "../utils/date";
 
@@ -377,7 +378,7 @@ const filters = reactive({});
 const appliedFilters = reactive({});
 const pagination = reactive({ current: 1, pageSize: 20, total: 0, showSizeChanger: true });
 const sortState = reactive({ field: "updateTime", order: "descend" });
-const supportState = reactive({ enterprises: [], categories: [], materials: [], warehouses: [], users: [] });
+const supportState = reactive({ enterprises: [], categories: [], materials: [], warehouses: [], users: [], dictionaries: [] });
 const editor = reactive({ visible: false, mode: "create", record: null, form: {} });
 const importDrawer = reactive({ visible: false, rowsText: "", fileName: "", sheetName: "" });
 const templateDrawer = reactive({ visible: false, templateId: undefined, templateName: "", pageTitle: "", footerNote: "", templates: [], blocks: [], selectedBlockId: undefined, dragging: null, dropIndex: null });
@@ -440,8 +441,12 @@ const optionsMap = computed(() => {
   const parentLevel = Math.max(Number(editor.form.categoryLevel || 1) - 1, 1);
   const excludedIds = editor.record ? collectCategoryDescendants(categories, editor.record.id) : new Set();
   if (editor.record) excludedIds.add(Number(editor.record.id));
+  const dictionaryOptions = buildDictionaryOptionMap(supportState.dictionaries, {
+    unitOptions: DICTIONARY_TYPES.measurementUnit,
+  });
 
   return {
+    ...dictionaryOptions,
     categoryOptions: categories.map((item) => ({ label: `${item.name} (${item.code})`, value: item.id })),
     categoryParentOptions: categories
       .filter((item) => Number(item.categoryLevel) === parentLevel && !excludedIds.has(Number(item.id)))
@@ -722,8 +727,12 @@ const editorRules = computed(() =>
         if (field.required) rules.push({ required: true, message: `请完善${field.label}` });
         if (field.maxLength) rules.push({ max: field.maxLength, message: `${field.label}不能超过 ${field.maxLength} 个字符` });
         if (field.pattern) rules.push({ pattern: field.pattern, message: field.patternMessage || `${field.label}格式不正确` });
-        if (field.type === "number" && field.min !== undefined) rules.push({ type: "number", min: field.min, message: field.minMessage || `${field.label}不能小于 ${field.min}` });
-        if (field.type === "number" && field.max !== undefined) rules.push({ type: "number", max: field.max, message: `${field.label}不能大于 ${field.max}` });
+        if (field.type === "number" && field.min !== undefined) {
+          rules.push({ type: "number", transform: normalizeNumberRuleValue, min: field.min, message: field.minMessage || `${field.label}不能小于 ${field.min}` });
+        }
+        if (field.type === "number" && field.max !== undefined) {
+          rules.push({ type: "number", transform: normalizeNumberRuleValue, max: field.max, message: `${field.label}不能大于 ${field.max}` });
+        }
         return [field.key, rules];
       })
   )
@@ -772,6 +781,12 @@ function displayBizStatusColor(record) {
 function isDateColumn(key) {
   const normalized = String(key || "").toLowerCase();
   return normalized.includes("time") || normalized.includes("date") || normalized.endsWith("at");
+}
+
+function normalizeNumberRuleValue(value) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const normalized = Number(value);
+  return Number.isFinite(normalized) ? normalized : value;
 }
 
 function isChecked(value) {
@@ -952,6 +967,7 @@ async function loadSupportData() {
     supportState.materials = [];
     supportState.warehouses = [];
     supportState.users = [];
+    supportState.dictionaries = [];
     return;
   }
   const results = await Promise.all(Array.from(keys).map(async (key) => [key, await fetchAllModuleRecords(key, { pageSize: 500 })]));
@@ -960,6 +976,7 @@ async function loadSupportData() {
   supportState.categories = (map["material-categories"] || []).map((item) => enrichRecord("material-categories", item, supportState));
   supportState.materials = (map["material-master"] || []).map((item) => enrichRecord("material-master", item, supportState));
   supportState.warehouses = (map["warehouse-archives"] || []).map((item) => enrichRecord("warehouse-archives", item, supportState));
+  supportState.dictionaries = (map["base-dictionaries"] || []).map((item) => enrichRecord("base-dictionaries", item, supportState));
   supportState.users = map.users || [];
 }
 

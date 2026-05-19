@@ -6,6 +6,8 @@ export async function getDashboardOverviewController(req, res, next) {
     const ipAddress = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.ip;
     const data = await getDashboardOverview({
       range: req.query.range,
+      startDate: req.query.startDate,
+      endDate: req.query.endDate,
       ipAddress,
     });
     res.json(success(data));

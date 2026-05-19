@@ -95,7 +95,7 @@
               <a-select v-model:value="form.inventoryStatus" allow-clear :options="inventoryStatusOptions" />
             </a-form-item>
           </a-col>
-          <a-col v-if="currentGroup === 'inventory'" :xs="24" :md="12" :xl="6">
+          <a-col v-if="supportsMaterialCategory" :xs="24" :md="12" :xl="6">
             <a-form-item label="物资类别">
               <a-select v-model:value="form.materialCategory" allow-clear :options="materialCategoryOptions" />
             </a-form-item>
@@ -236,8 +236,14 @@ const advancedFilterCount = computed(() => {
     props.form.documentStatus,
     props.form.invoiceType,
     props.form.temporaryStatus,
+    supportsMaterialCategory.value ? props.form.materialCategory : undefined,
   ].filter(Boolean).length;
 });
+
+const supportsMaterialCategory = computed(() =>
+  props.currentGroup === "inventory" ||
+  ["finance-stockin", "finance-stockout"].includes(props.form.reportType)
+);
 
 const advancedToggleText = computed(() => {
   const countText = advancedFilterCount.value ? `（${advancedFilterCount.value}）` : "";

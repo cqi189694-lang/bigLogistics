@@ -85,6 +85,13 @@ const WORKFLOW_FALLBACK_MODULES = {
   overflowOrder: "lossOrder",
 };
 
+const MODULE_ORDER_NO_FIELDS = {
+  stockCheck: "checkNo",
+  returnOrder: "returnNo",
+  lossOrder: "lossNo",
+  overflowOrder: "overflowNo",
+};
+
 const STATUS_EXPORT_LABELS = {
   draft: "草稿",
   approving: "审核中",
@@ -184,6 +191,16 @@ const MODULE_EXPORT_COLUMNS = {
 
 function nowISO() {
   return new Date().toISOString();
+}
+
+function padDatePart(value) {
+  return String(value).padStart(2, "0");
+}
+
+function formatExportDateTime(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())} ${padDatePart(date.getHours())}:${padDatePart(date.getMinutes())}:${padDatePart(date.getSeconds())}`;
 }
 
 function todayText() {
@@ -683,7 +700,7 @@ function buildWorkbookBuffer(title, columns, rows, moduleKey) {
 </head>
 <body>
   <h2>${escapeHtml(title)}</h2>
-  <p>导出时间：${escapeHtml(nowISO())}；记录数：${rows.length}</p>
+  <p>导出时间：${escapeHtml(formatExportDateTime())}；记录数：${rows.length}</p>
   <table>
     <thead><tr>${headerHtml}</tr></thead>
     <tbody>${rowsHtml}</tbody>
@@ -724,7 +741,7 @@ function wrapPdfLine(value, maxUnits = 82) {
 function buildPdfBuffer(title, columns, rows, moduleKey) {
   const lines = [
     title,
-    `导出时间：${nowISO()}；记录数：${rows.length}`,
+    `导出时间：${formatExportDateTime()}；记录数：${rows.length}`,
     columns.map((column) => column.label).join(" | "),
     ...rows.map((row) =>
       columns
@@ -883,6 +900,14 @@ function summarize(lines, quantityKey = "quantity", amountKey = "amount") {
   };
 }
 
+function stockCheckQuantityTotal(lines = []) {
+  return round2(lines.reduce((sum, line) => sum + Number(line.actualQuantity ?? line.quantity ?? 0), 0));
+}
+
+function stockCheckDifferenceAmount(lines = []) {
+  return round2(lines.reduce((sum, line) => sum + Number(line.diffAmount || 0), 0));
+}
+
 function ensureEditable(order) {
   if (!["draft", "rejected"].includes(order.status)) {
     throw new HttpError(400, "该单据已进入下游流程，不能编辑");
@@ -946,6 +971,13 @@ function buildApprovalRecords(approvals, orderId, workflow) {
       actor: "",
     }));
   }
+}
+
+function approvalNodeDisplayName(approval) {
+  const name = String(approval?.nodeName || "").trim();
+  if (name) return name;
+  const node = String(approval?.approvalNode || "").trim();
+  return node ? `节点 ${node}` : "审批节点";
 }
 
 function nextPendingApproval(approvals, orderId) {
@@ -1352,13 +1384,15 @@ function validateLossOrder(db, payload) {
   const warehouse = warehouseRequired(db, normalizeText(payload.warehouseCode, 20, "Warehouse code", true));
   const currentStockByMaterialCode = getWarehouseCurrentStockMap(db, warehouse.code);
   parseDateOnly(payload.lossDate, "Loss date");
+  const reason = normalizeText(payload.reason ?? payload.lossReason, 100, "Loss reason", true);
   return {
     mode: "manual",
     lossNo: normalizeText(payload.lossNo, 20, "Loss no"),
     warehouseCode: normalizeText(payload.warehouseCode, 20, "Warehouse code", true),
     lossDate: toTrimmed(payload.lossDate),
     lossPerson: normalizeText(payload.lossPerson, 20, "Loss person", true),
-    reason: normalizeText(payload.reason, 100, "Loss reason", true),
+    lossReason: reason,
+    reason,
     remark: normalizeText(payload.remark, 100, "Loss remark"),
     lines: enrichInventoryChangeLines(payload.lines, materialMap(db), "out", { currentStockByMaterialCode }),
   };
@@ -1368,13 +1402,15 @@ function validateOverflowOrder(db, payload) {
   const warehouse = warehouseRequired(db, normalizeText(payload.warehouseCode, 20, "Warehouse code", true));
   const currentStockByMaterialCode = getWarehouseCurrentStockMap(db, warehouse.code);
   parseDateOnly(payload.overflowDate, "Overflow date");
+  const reason = normalizeText(payload.reason ?? payload.overflowReason, 100, "Overflow reason", true);
   return {
     mode: "manual",
     overflowNo: normalizeText(payload.overflowNo, 20, "Overflow no"),
     warehouseCode: normalizeText(payload.warehouseCode, 20, "Warehouse code", true),
     overflowDate: toTrimmed(payload.overflowDate),
     overflowPerson: normalizeText(payload.overflowPerson, 20, "Overflow person", true),
-    reason: normalizeText(payload.reason, 100, "Overflow reason", true),
+    overflowReason: reason,
+    reason,
     remark: normalizeText(payload.remark, 100, "Overflow remark"),
     lines: enrichInventoryChangeLines(payload.lines, materialMap(db), "in", { currentStockByMaterialCode }),
   };
@@ -1392,6 +1428,13 @@ function normalizePayload(moduleKey, db, payload) {
   throw new HttpError(404, "业务模块不存在");
 }
 
+function alignEditableOrderNo(moduleKey, normalized, fallbackOrderNo) {
+  const orderNoField = MODULE_ORDER_NO_FIELDS[moduleKey];
+  if (!orderNoField) return { ...normalized, orderNo: fallbackOrderNo };
+  const orderNo = normalized[orderNoField] || fallbackOrderNo;
+  return { ...normalized, [orderNoField]: orderNo, orderNo };
+}
+
 function applyInventoryDelta(db, line, quantityDelta, amountDelta, order, actor, changeType) {
   const material = db.materials.find((item) => item.code === line.materialCode);
   if (!material) throw new HttpError(400, "Material not found for inventory update");
@@ -1407,6 +1450,7 @@ function applyInventoryDelta(db, line, quantityDelta, amountDelta, order, actor,
     changeQuantity: round2(quantityDelta),
     changeAmount: round2(amountDelta),
     relatedOrderId: order.id,
+    relatedOrderNo: order.orderNo,
     relatedOrderType: order.moduleKey,
     operateUser: actor,
     operateTime: nowISO(),
@@ -1467,8 +1511,8 @@ function createStockOutOrderInternal(db, payload, actor = "system") {
 
 function createStockCheckOrderInternal(db, payload, actor = "system") {
   const data = normalizePayload("stockCheck", db, payload);
-  const differenceAmount = round2(data.lines.reduce((sum, line) => sum + Number(line.diffAmount || 0), 0));
-  const order = { id: nextId(db.stockChecks), moduleKey: "stockCheck", orderNo: data.checkNo || createOrderNo("PD", db.stockChecks), status: payload.status || "draft", deleteFlag: 0, createTime: nowISO(), updateTime: nowISO(), timeline: [], totalQuantity: data.lines.length, totalAmount: differenceAmount, differenceAmount, checkResult: aggregateStockCheckResult(data.lines), ...data };
+  const differenceAmount = stockCheckDifferenceAmount(data.lines);
+  const order = { id: nextId(db.stockChecks), moduleKey: "stockCheck", orderNo: data.checkNo || createOrderNo("PD", db.stockChecks), status: payload.status || "draft", deleteFlag: 0, createTime: nowISO(), updateTime: nowISO(), timeline: [], totalQuantity: stockCheckQuantityTotal(data.lines), totalAmount: differenceAmount, differenceAmount, checkResult: aggregateStockCheckResult(data.lines), ...data };
   appendTimeline(order, order.status, "Stock check created", actor);
   db.stockChecks.push(order);
   logOperation(db, "createStockCheck", "stockCheck", order.id, order.orderNo, actor);
@@ -1672,6 +1716,7 @@ export async function listOrders(moduleKey, query = {}) {
     return {
       ...order,
       pendingApprovalNode: currentApproval?.approvalNode || null,
+      pendingApprovalNodeName: currentApproval?.nodeName || "",
       pendingApprovers: currentApproval?.pendingApprovers || [],
       pendingApprovalMode: currentApproval?.approvalMode || "",
       pendingApprovalTimeLimit: currentApproval?.approvalTimeLimit ?? null,
@@ -1688,6 +1733,7 @@ export async function getOrderDetail(moduleKey, id) {
   return {
     ...order,
     pendingApprovalNode: currentApproval?.approvalNode || null,
+    pendingApprovalNodeName: currentApproval?.nodeName || "",
     pendingApprovers: currentApproval?.pendingApprovers || [],
     pendingApprovalMode: currentApproval?.approvalMode || "",
     pendingApprovalTimeLimit: currentApproval?.approvalTimeLimit ?? null,
@@ -1716,14 +1762,15 @@ export async function updateOrder(moduleKey, id, payload, currentUser = null) {
   const summary =
     moduleKey === "stockCheck"
       ? {
-          totalQuantity: normalized.lines.length,
-          totalAmount: round2(normalized.lines.reduce((sum, line) => sum + Number(line.diffAmount || 0), 0)),
-          differenceAmount: round2(normalized.lines.reduce((sum, line) => sum + Number(line.diffAmount || 0), 0)),
+          totalQuantity: stockCheckQuantityTotal(normalized.lines),
+          totalAmount: stockCheckDifferenceAmount(normalized.lines),
+          differenceAmount: stockCheckDifferenceAmount(normalized.lines),
           checkResult: aggregateStockCheckResult(normalized.lines),
         }
       : summarize(normalized.lines);
   const actor = resolveActor(payload, currentUser);
-  orders[index] = { ...orders[index], ...normalized, ...summary, updateTime: nowISO() };
+  const alignedNormalized = alignEditableOrderNo(moduleKey, normalized, orders[index].orderNo);
+  orders[index] = { ...orders[index], ...alignedNormalized, ...summary, updateTime: nowISO() };
   appendTimeline(orders[index], orders[index].status, "Order updated", actor);
   logOperation(db, "updateOrder", moduleKey, orders[index].id, orders[index].orderNo, actor);
   await writeBusinessDb(db);
@@ -1792,7 +1839,7 @@ export async function approveOrder(moduleKey, id, payload = {}, currentUser = nu
   syncApprovalNodeState(currentApproval);
   if (currentApproval.approvalMode === "parallel" && currentApproval.approvalResult !== "approved") {
     order.updateTime = nowISO();
-    appendTimeline(order, "approving", `节点 ${currentApproval.approvalNode} 已通过，等待其他审批人`, actor);
+    appendTimeline(order, "approving", `${approvalNodeDisplayName(currentApproval)} 已通过，等待其他审批人`, actor);
     logOperation(db, "approveOrder", moduleKey, order.id, order.orderNo, actor);
     await writeBusinessDb(db);
     await syncOrderSnapshotToDb(moduleKey, order, getOrderApprovals(approvals, order.id));
@@ -1801,10 +1848,15 @@ export async function approveOrder(moduleKey, id, payload = {}, currentUser = nu
   currentApproval.active = 0;
   const nextApproval = activateNextApproval(approvals, order.id, currentApproval.approvalNode);
   if (nextApproval) {
-    appendTimeline(order, "approving", `节点 ${currentApproval.approvalNode} 已通过`, actor);
+    appendTimeline(order, "approving", `${approvalNodeDisplayName(currentApproval)} 已通过`, actor);
   } else {
     order.status = "approved";
-    appendTimeline(order, "approved", payload.comment || "审批通过", actor);
+    appendTimeline(
+      order,
+      "approved",
+      `${approvalNodeDisplayName(currentApproval)} 已通过${payload.comment ? `：${payload.comment}` : ""}`,
+      actor
+    );
     try {
       syncApprovedSideEffects(db, moduleKey, order, actor);
     } catch (error) {
