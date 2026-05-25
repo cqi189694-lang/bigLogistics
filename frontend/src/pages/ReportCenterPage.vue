@@ -678,6 +678,7 @@ const columnLabelMap = {
   stockOutAmount: "出库金额",
   endingQty: "期末数量",
   endingAmount: "期末金额",
+  inventoryCode: "库存编码",
   category: "分类",
   materialCategory: "物资分类",
   orderCount: "单据数",
@@ -737,11 +738,71 @@ const columnLabelMap = {
   pendingStockInAmount: "待入账入库金额",
 };
 
+const reportColumnKeysByType = {
+  "finance-psi": ["month", "materialCode", "materialName", "warehouseCode", "warehouseName", "stockInQty", "stockInAmount", "stockOutQty", "stockOutAmount", "endingQty", "endingAmount"],
+  "finance-stockin": ["month", "category", "materialCategory", "orderCount", "totalQuantity", "totalAmount"],
+  "finance-stockout": ["month", "category", "materialCategory", "orderCount", "totalQuantity", "totalAmount"],
+  "finance-temporary": ["month", "pendingPurchaseAmount", "pendingStockInAmount"],
+  "finance-invoice": ["source", "orderCount", "totalAmount"],
+  "inventory-current": ["code", "name", "warehouseCode", "warehouseName", "specification", "unit", "stockQty", "stockAmount", "asOfDate", "minQty", "maxQty", "inventoryStatus"],
+  "inventory-ledger": ["operateTime", "inventoryCode", "materialCode", "materialName", "warehouseCode", "changeType", "changeQuantity", "changeAmount", "relatedOrderType", "relatedOrderNo"],
+  "inventory-flow": ["operateTime", "changeType", "materialCode", "changeQuantity", "changeAmount"],
+  "inventory-detail": ["orderNo", "orderType", "operateDate", "warehouseCode", "materialCode", "materialName", "quantity", "unitPrice", "amount"],
+  "inventory-purchase-ledger": ["orderNo", "purchaseDept", "purchaseUser", "supplierCode", "arrivalDeadline", "status", "totalQuantity", "totalAmount"],
+};
+
+const reportRowKeyFields = [
+  "id",
+  "orderNo",
+  "warehouseCode",
+  "warehouseName",
+  "materialCode",
+  "code",
+  "materialName",
+  "name",
+  "month",
+  "category",
+  "materialCategory",
+  "operateTime",
+  "operateDate",
+  "inventoryCode",
+  "changeType",
+  "changeQuantity",
+  "changeAmount",
+  "relatedOrderType",
+  "relatedOrderNo",
+  "relatedOrderId",
+  "source",
+  "orderType",
+  "quantity",
+  "unitPrice",
+  "amount",
+  "totalQuantity",
+  "totalAmount",
+  "pendingPurchaseAmount",
+  "pendingStockInAmount",
+  "purchaseDept",
+  "purchaseUser",
+  "supplierCode",
+  "arrivalDeadline",
+  "status",
+  "asOfDate",
+  "specification",
+  "unit",
+  "stockQty",
+  "stockAmount",
+  "minQty",
+  "maxQty",
+  "inventoryStatus",
+];
+
 const orderTypeRouteMap = {
   purchaseorder: { label: "采购订单", path: "/operations/purchase-orders" },
   purchaseorders: { label: "采购订单", path: "/operations/purchase-orders" },
   stockin: { label: "入库单", path: "/operations/stock-in" },
   stockout: { label: "出库单", path: "/operations/stock-out" },
+  stockcheck: { label: "盘点单", path: "/operations/stock-check" },
+  stockchecks: { label: "盘点单", path: "/operations/stock-check" },
   returnorder: { label: "退货单", path: "/operations/return-orders" },
   lossorder: { label: "报损单", path: "/operations/loss-orders" },
   overfloworder: { label: "报溢单", path: "/operations/overflow-orders" },
@@ -759,7 +820,7 @@ const permissionHint = ref("");
 const previewResult = ref(null);
 const templates = ref([]);
 const reportLogs = ref([]);
-const rows = ref({ columns: [], data: [] });
+const rows = ref({ reportType: "", columns: [], data: [] });
 const selectedTemplateIds = ref([]);
 const tableKeyword = ref("");
 const warehouseOptions = ref([]);
@@ -1059,10 +1120,16 @@ const canViewReportLogs = computed(() =>
   hasAnyPermission([reportPermissions.logView, reportPermissions.manage])
 );
 
+function fallbackReportColumns(reportType) {
+  return (reportColumnKeysByType[reportType] || []).map((key) => ({
+    key,
+    label: columnLabelMap[key] || key,
+  }));
+}
+
 const reportColumnDesignerFields = computed(() => {
-  const sourceColumns = rows.value.columns?.length
-    ? rows.value.columns
-    : Object.entries(columnLabelMap).map(([key, label]) => ({ key, label }));
+  const hasCurrentReportColumns = rows.value.reportType === activeTemplateType.value && rows.value.columns?.length;
+  const sourceColumns = hasCurrentReportColumns ? rows.value.columns : fallbackReportColumns(activeTemplateType.value);
   const seen = new Set();
   return sourceColumns
     .filter((column) => column?.key && !seen.has(column.key) && seen.add(column.key))
@@ -1120,18 +1187,17 @@ const sortedRows = computed(() => {
   );
 });
 
+function reportRowPrintKey(row = {}, index = 0, reportType = form.reportType) {
+  const parts = reportRowKeyFields
+    .filter((key) => row[key] !== undefined && row[key] !== null && row[key] !== "")
+    .map((key) => `${key}=${String(row[key])}`);
+  return parts.length ? parts.join("::") : `${reportType}-${index}`;
+}
+
 const tableDataSource = computed(() =>
   sortedRows.value.map((item, index) => ({
     ...item,
-    __rowKey:
-      item.id ||
-      item.orderNo ||
-      item.relatedOrderId ||
-      item.materialCode ||
-      item.code ||
-      item.month ||
-      item.name ||
-      `${form.reportType}-${index}`,
+    __rowKey: reportRowPrintKey(item, index),
   }))
 );
 
@@ -1386,9 +1452,10 @@ function handleDesignerZoneDrop(zoneKey) {
   if (sourceIndex < 0) return;
   pushDesignerHistory();
   const [moved] = sourceBlocks.splice(sourceIndex, 1);
+  const targetZone = normalizeDesignerTargetZone(moved, zoneKey);
   designer.layout[payload.zoneKey] = sourceBlocks;
-  designer.layout[zoneKey] = [...(designer.layout[zoneKey] || []), moved];
-  designer.activeZone = zoneKey;
+  designer.layout[targetZone] = [...(designer.layout[targetZone] || []), moved];
+  designer.activeZone = targetZone;
   designer.selectedBlockId = moved.id;
 }
 
@@ -1707,6 +1774,7 @@ function buildDesignerPreviewPayload() {
 
 function applyQueryResult(data) {
   rows.value = {
+    reportType: data.reportType || form.reportType,
     columns: data.columns || [],
     data: data.rows || [],
   };
@@ -1716,7 +1784,7 @@ function applyQueryResult(data) {
 }
 
 function clearReportDataState() {
-  rows.value = { columns: [], data: [] };
+  rows.value = { reportType: "", columns: [], data: [] };
   summary.totalRows = 0;
   summary.generatedAt = "";
 }
@@ -1839,25 +1907,7 @@ function currentPageReportRowKeys() {
   const start = (tablePagination.current - 1) * tablePagination.pageSize;
   return sortedRows.value
     .slice(start, start + tablePagination.pageSize)
-    .map((item, index) => {
-      const compositeKey = [
-        item.warehouseCode,
-        item.materialCode || item.code,
-        item.month,
-        item.operateTime || item.operateDate,
-      ].filter(Boolean).join("::");
-      return String(
-        item.id ||
-        item.orderNo ||
-        item.relatedOrderId ||
-        compositeKey ||
-        item.materialCode ||
-        item.code ||
-        item.month ||
-        item.name ||
-        `${form.reportType}-${start + index}`
-      );
-    });
+    .map((item, index) => reportRowPrintKey(item, start + index));
 }
 
 function buildExportPayload() {
@@ -2063,7 +2113,15 @@ async function runExport() {
 }
 
 function buildPrintPayload() {
-  return buildPayload();
+  const rowKeys = currentPageReportRowKeys();
+  return {
+    ...buildPayload(),
+    scope: "currentPage",
+    tableKeyword: tableKeyword.value,
+    page: tablePagination.current,
+    pageSize: tablePagination.pageSize,
+    rowKeys,
+  };
 }
 
 async function loadReportPrintTemplates() {
@@ -2285,14 +2343,55 @@ function normalizeBlocks(blocks, fallbackField) {
   return blocks.map((item) => cloneBlock(item));
 }
 
+function reportTableFieldKey(block = {}) {
+  return block.fieldKey || (String(block.key || "").startsWith("field:") ? String(block.key).slice(6) : "");
+}
+
+function isValidReportTableBlock(block = {}, reportType = activeTemplateType.value) {
+  const fieldKey = reportTableFieldKey(block);
+  return Boolean(fieldKey && reportColumnKeysByType[reportType]?.includes(fieldKey));
+}
+
 function defaultDesignerZoneForField(field) {
   if (field.group === "报表字段") return "table";
   if (field.key === "logo") return "header";
   if (field.key === "pageNumber") return "footer";
+  if (field.key === "customText") return "footer";
   if (field.group.includes("基础")) return "header";
   if (field.group.includes("备注")) return "footer";
   if (["summary", "operator"].includes(field.key)) return "summary";
   return "table";
+}
+
+function isReportDesignerField(field = {}) {
+  return Boolean(field.fieldKey) || String(field.key || "").startsWith("field:");
+}
+
+function normalizeDesignerTargetZone(field, zoneKey) {
+  const fallbackZone = defaultDesignerZoneForField(field);
+  if (zoneKey === "table" && !isReportDesignerField(field)) return fallbackZone === "table" ? "footer" : fallbackZone;
+  return zoneKey || fallbackZone;
+}
+
+function normalizeDesignerLayout(layout = {}, reportType = activeTemplateType.value) {
+  const normalized = {
+    header: normalizeBlocks(layout.header, designerFields[0]),
+    summary: normalizeBlocks(layout.summary, designerFields[2]),
+    table: [],
+    footer: normalizeBlocks(layout.footer),
+  };
+  normalizeBlocks(layout.table).forEach((block) => {
+    if (isValidReportTableBlock(block, reportType)) {
+      normalized.table.push(block);
+      return;
+    }
+    if (isReportDesignerField(block)) return;
+    const targetZone = normalizeDesignerTargetZone(block, "table");
+    if (targetZone !== "table") {
+      normalized[targetZone] = [...(normalized[targetZone] || []), block];
+    }
+  });
+  return normalized;
 }
 
 function resetDesigner(reportType = activeTemplateType.value || form.reportType) {
@@ -2323,20 +2422,16 @@ function loadDesignerTemplate(id) {
   clearDesignerHistory();
   const content = template.content || {};
   const pageConfig = content.pageConfig || {};
+  const reportType = getTemplateType(template) || activeTemplateType.value || form.reportType;
   designer.templateId = template.id;
-  designer.templateName = template.templateName || `${reportTypeLabel(getTemplateType(template))}模板`;
+  designer.templateName = template.templateName || `${reportTypeLabel(reportType)}模板`;
   designer.pageTitle =
-    pageConfig.pageTitle || content.pageTitle || `${reportTypeLabel(getTemplateType(template))}打印模板`;
+    pageConfig.pageTitle || content.pageTitle || `${reportTypeLabel(reportType)}打印模板`;
   designer.footerNote =
     pageConfig.footerNote || content.footerNote || "请确认打印内容与当前筛选条件一致。";
   designer.watermark = pageConfig.watermark || content.watermark || "医院后勤";
   designer.activeZone = "header";
-  designer.layout = {
-    header: normalizeBlocks(content.layout?.header, designerFields[0]),
-    summary: normalizeBlocks(content.layout?.summary, designerFields[2]),
-    table: normalizeBlocks(content.layout?.table),
-    footer: normalizeBlocks(content.layout?.footer),
-  };
+  designer.layout = normalizeDesignerLayout(content.layout || {}, reportType);
   if (!allDesignerBlocks().length) {
     designer.layout.header = [createBlock(designerFields[0])];
   }
@@ -2354,7 +2449,10 @@ function designerContent() {
       watermark: designer.watermark.trim(),
     },
     layout: designerZones.reduce((result, zone) => {
-      result[zone.key] = (designer.layout[zone.key] || []).map((item) => ({
+      const blocks = zone.key === "table"
+        ? (designer.layout[zone.key] || []).filter((item) => isValidReportTableBlock(item))
+        : designer.layout[zone.key] || [];
+      result[zone.key] = blocks.map((item) => ({
         key: item.key,
         fieldKey: item.fieldKey,
         label: item.label,
@@ -2375,7 +2473,7 @@ function designerContent() {
 }
 
 function addDesignerBlock(field, zoneKey = designer.activeZone || defaultDesignerZoneForField(field)) {
-  const targetZone = zoneKey || defaultDesignerZoneForField(field);
+  const targetZone = normalizeDesignerTargetZone(field, zoneKey);
   pushDesignerHistory();
   const block = createBlock(field);
   designer.layout[targetZone] = [...(designer.layout[targetZone] || []), block];

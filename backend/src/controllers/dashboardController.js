@@ -9,6 +9,7 @@ export async function getDashboardOverviewController(req, res, next) {
       startDate: req.query.startDate,
       endDate: req.query.endDate,
       ipAddress,
+      currentUser: req.currentUser,
     });
     res.json(success(data));
   } catch (error) {

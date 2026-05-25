@@ -20,7 +20,11 @@ import {
   saveWarningConfigDirect,
   syncOrderSnapshotToDb,
 } from "./businessDirectService.js";
-import { listTemplates as listPrdTemplates } from "./prdService.js";
+import {
+  createGenericTemplate,
+  listGenericTemplates,
+  updateGenericTemplate,
+} from "./genericTemplateService.js";
 import { listUsersService } from "./adminService.js";
 import { getWorkflow as getPersistedWorkflow, saveWorkflow as savePersistedWorkflow } from "./workflowService.js";
 
@@ -69,6 +73,35 @@ const MODULE_TEMPLATE_TYPE_MAP = {
   lossOrder: "operation-loss",
   overflowOrder: "operation-overflow",
 };
+
+const BUSINESS_TEMPLATE_SCOPE = "business";
+
+function businessTemplateType(moduleKey) {
+  return MODULE_TEMPLATE_TYPE_MAP[moduleKey] || moduleKey;
+}
+
+function businessTemplateMatchesModule(moduleKey, template = {}) {
+  const expectedType = businessTemplateType(moduleKey);
+  const content = template.content || {};
+  const templateType = template.templateType || content.templateType || content.moduleKey || expectedType;
+  const contentModuleKey = content.moduleKey || moduleKey;
+  return templateType === expectedType && contentModuleKey === moduleKey;
+}
+
+function withBusinessTemplateContext(moduleKey, payload = {}) {
+  const templateType = businessTemplateType(moduleKey);
+  return {
+    ...payload,
+    templateType,
+    content: payload.content
+      ? {
+          ...payload.content,
+          moduleKey,
+          templateType,
+        }
+      : payload.content,
+  };
+}
 
 const MODULE_EXPORT_LABELS = {
   purchase: "采购订单",
@@ -186,6 +219,35 @@ const MODULE_EXPORT_COLUMNS = {
     { key: "overflowPerson", label: "报溢人" },
     { key: "overflowDate", label: "报溢日期" },
     { key: "reason", label: "报溢原因" },
+  ],
+};
+
+const MODULE_PRINT_EXTRA_COLUMNS = {
+  purchase: [
+    { key: "contactInfo", label: "联系方式" },
+    { key: "relatedRequisitionNo", label: "关联请领单号" },
+  ],
+  requisition: [
+    { key: "relatedHistoryNo", label: "关联历史单号" },
+  ],
+  stockIn: [
+    { key: "purchaser", label: "采购员" },
+    { key: "receiver", label: "收货人" },
+    { key: "relatedPurchaseNo", label: "关联采购单号" },
+  ],
+  stockOut: [
+    { key: "relatedRequisitionNo", label: "关联请领单号" },
+    { key: "relatedStockInNo", label: "关联入库单号" },
+  ],
+  returnOrder: [
+    { key: "returnNo", label: "退货单号" },
+    { key: "relatedStockInNo", label: "关联入库单号" },
+  ],
+  lossOrder: [
+    { key: "lossNo", label: "报损单号" },
+  ],
+  overflowOrder: [
+    { key: "overflowNo", label: "报溢单号" },
   ],
 };
 
@@ -1935,33 +1997,82 @@ export async function exportOrders(moduleKey, query = {}) {
 export async function getPrintTemplates(moduleKey) {
   getModuleMeta(moduleKey);
   const moduleMeta = MODULE_TEMPLATE_META[moduleKey] || { label: moduleKey };
-  const templateType = MODULE_TEMPLATE_TYPE_MAP[moduleKey];
-  const sharedTemplates = templateType
-    ? (await listPrdTemplates("report-center"))
-        .filter((item) => (item.templateType || item.content?.reportType) === templateType)
-        .map((item) => ({
-          id: item.id,
-          key: `report-center:${item.id}`,
-          name: item.templateName,
-          type: item.isDefault === 1 ? "default" : "custom",
-          scope: "report-center",
-          content: item.content || {},
-          isDefault: item.isDefault === 1,
-        }))
-    : [];
+  const templates = (await listGenericTemplates(BUSINESS_TEMPLATE_SCOPE, moduleKey))
+    .filter((item) => businessTemplateMatchesModule(moduleKey, item))
+    .map((item) => ({
+      id: item.id,
+      key: `business:${item.id}`,
+      templateKey: `business:${item.id}`,
+      templateName: item.templateName,
+      name: item.templateName,
+      templateType: item.templateType || businessTemplateType(moduleKey),
+      type: item.isDefault === 1 ? "default" : "custom",
+      scope: BUSINESS_TEMPLATE_SCOPE,
+      content: item.content || {},
+      isDefault: item.isDefault === 1,
+      createUser: item.createUser,
+      createTime: item.createTime,
+      updateTime: item.updateTime,
+    }));
   const defaultTemplate = {
     key: `${moduleKey}-default`,
+    templateName: `${moduleMeta.label}默认模板`,
     name: `${moduleMeta.label}默认模板`,
+    templateType: businessTemplateType(moduleKey),
     type: "default",
     scope: "system",
-    isDefault: sharedTemplates.length === 0,
+    useSystemDefault: true,
+    isDefault: !templates.some((item) => item.isDefault),
   };
-  return [defaultTemplate, ...sharedTemplates];
+  return [defaultTemplate, ...templates];
+}
+
+export async function createPrintTemplate(moduleKey, payload = {}) {
+  getModuleMeta(moduleKey);
+  return createGenericTemplate(BUSINESS_TEMPLATE_SCOPE, moduleKey, withBusinessTemplateContext(moduleKey, payload));
+}
+
+export async function updatePrintTemplate(moduleKey, templateId, payload = {}) {
+  getModuleMeta(moduleKey);
+  const existing = (await listGenericTemplates(BUSINESS_TEMPLATE_SCOPE, moduleKey))
+    .find((item) => String(item.id) === String(templateId));
+  if (!existing || !businessTemplateMatchesModule(moduleKey, existing)) throw new HttpError(404, "Template not found");
+  const template = await updateGenericTemplate(
+    BUSINESS_TEMPLATE_SCOPE,
+    moduleKey,
+    templateId,
+    withBusinessTemplateContext(moduleKey, payload)
+  );
+  return template;
+}
+
+export async function setDefaultPrintTemplate(moduleKey, templateId) {
+  return updatePrintTemplate(moduleKey, templateId, { isDefault: 1 });
 }
 
 function formatPreviewAmount(value) {
-  const amount = Number(value);
+  const normalized = String(value ?? "").replace(/[￥\u00a5,\s]/g, "");
+  const amount = Number(normalized);
   return Number.isFinite(amount) ? `¥${amount.toFixed(2)}` : "-";
+}
+
+function isMoneyPrintKey(key) {
+  return /(amount|price)$/i.test(String(key || ""));
+}
+
+function formatPrintDateValue(value, key = "") {
+  const text = String(value ?? "").trim();
+  if (!text) return "-";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+
+  const date = value instanceof Date ? value : new Date(text);
+  if (Number.isNaN(date.getTime())) {
+    return text.replace("T", " ").replace(/Z$/i, "").replace(/\.\d{3}$/, "");
+  }
+
+  const dateText = `${date.getFullYear()}-${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())}`;
+  if (/date$/i.test(String(key || "")) && !/time$/i.test(String(key || ""))) return dateText;
+  return `${dateText} ${padDatePart(date.getHours())}:${padDatePart(date.getMinutes())}:${padDatePart(date.getSeconds())}`;
 }
 
 function printScopeLabel(scope) {
@@ -2002,8 +2113,8 @@ function businessPreviewSubject(moduleKey, item = {}) {
   ]);
 }
 
-function buildSelectedPreviewRows(moduleKey, order = {}) {
-  return (order.lines || []).slice(0, 8).map((line, index) => ({
+function buildSelectedPreviewRows(moduleKey, order = {}, limit = Number.POSITIVE_INFINITY) {
+  return limitPrintRows(order.lines || [], limit).map((line, index) => ({
     key: `${order.id || order.orderNo || "selected"}-${index + 1}`,
     primary: line.materialName || line.materialCode || `第 ${index + 1} 行`,
     secondary:
@@ -2011,7 +2122,7 @@ function buildSelectedPreviewRows(moduleKey, order = {}) {
         ? [line.specification || "", `账面 ${line.bookQuantity ?? 0}`, `实盘 ${line.actualQuantity ?? 0}`]
             .filter(Boolean)
             .join(" / ")
-        : [line.specification || "", `数量 ${line.quantity ?? 0}`, line.unitPrice != null ? `单价 ${line.unitPrice}` : ""]
+        : [line.specification || "", `数量 ${line.quantity ?? 0}`, line.unitPrice != null ? `单价 ${formatPreviewAmount(line.unitPrice)}` : ""]
             .filter(Boolean)
             .join(" / "),
     amount:
@@ -2021,8 +2132,8 @@ function buildSelectedPreviewRows(moduleKey, order = {}) {
   }));
 }
 
-function buildBatchPreviewRows(moduleKey, rows = []) {
-  return rows.slice(0, 8).map((item, index) => ({
+function buildBatchPreviewRows(moduleKey, rows = [], limit = Number.POSITIVE_INFINITY) {
+  return limitPrintRows(rows, limit).map((item, index) => ({
     key: item.id || item.orderNo || `batch-${index + 1}`,
     primary: item.orderNo || `第 ${index + 1} 条`,
     secondary: [
@@ -2058,7 +2169,7 @@ function buildSelectedPreviewTable(moduleKey, order = {}, limit = 8) {
             line.materialName || line.materialCode || "-",
             line.specification || "-",
             String(line.quantity ?? 0),
-            String(line.unitPrice ?? "-"),
+            line.unitPrice == null ? "-" : formatPreviewAmount(line.unitPrice),
             formatPreviewAmount(line.amount ?? Number(line.quantity || 0) * Number(line.unitPrice || 0)),
           ],
   }));
@@ -2116,22 +2227,35 @@ function templateFieldKey(block = {}) {
   return block.fieldKey || (String(block.key || "").startsWith("field:") ? String(block.key).slice(6) : "");
 }
 
-function businessPrintColumns(moduleKey, scope) {
+function legacyBusinessPrintColumns(moduleKey, scope) {
   if (scope === "selected") {
     return moduleKey === "stockCheck"
       ? [
+          { key: "materialCode", label: "物资编码" },
           { key: "materialName", label: "物资" },
           { key: "specification", label: "规格" },
+          { key: "unit", label: "单位" },
           { key: "bookQuantity", label: "账面数" },
+          { key: "bookPrice", label: "账面单价" },
+          { key: "bookAmount", label: "账面金额" },
           { key: "actualQuantity", label: "实盘数" },
+          { key: "actualPrice", label: "实盘单价" },
+          { key: "actualAmount", label: "实盘金额" },
           { key: "diffQuantity", label: "差异" },
+          { key: "diffAmount", label: "差异金额" },
+          { key: "result", label: "明细盘点结果" },
+          { key: "remark", label: "明细备注" },
         ]
       : [
+          { key: "materialCode", label: "物资编码" },
           { key: "materialName", label: "物资" },
           { key: "specification", label: "规格" },
+          { key: "unit", label: "单位" },
           { key: "quantity", label: "数量" },
           { key: "unitPrice", label: "单价" },
           { key: "amount", label: "金额" },
+          { key: "stockQuantity", label: "当前库存" },
+          { key: "remark", label: "明细备注" },
         ];
   }
   return [
@@ -2143,7 +2267,7 @@ function businessPrintColumns(moduleKey, scope) {
   ];
 }
 
-function businessPrintRows(moduleKey, order, rows, scope) {
+function legacyBusinessPrintRows(moduleKey, order, rows, scope) {
   if (scope === "selected") return order?.lines || [];
   return (rows || []).map((item) => ({
     ...item,
@@ -2152,14 +2276,116 @@ function businessPrintRows(moduleKey, order, rows, scope) {
   }));
 }
 
-function businessPrintableRowCount(scope, order, rows) {
-  return scope === "selected" ? (order?.lines || []).length : (rows || []).length;
+function businessDetailColumns(moduleKey) {
+  return legacyBusinessPrintColumns(moduleKey, "selected");
+}
+
+function businessDetailKeySet(moduleKey) {
+  return new Set(businessDetailColumns(moduleKey).map((column) => column.key));
+}
+
+function hasBusinessDetailKeys(moduleKey, keys = []) {
+  const detailKeys = businessDetailKeySet(moduleKey);
+  return keys.some((key) => detailKeys.has(key));
+}
+
+function templateUsesBusinessDetails(moduleKey, blocks = []) {
+  return hasBusinessDetailKeys(
+    moduleKey,
+    blocks.filter((block) => !block.hidden).map((block) => templateFieldKey(block))
+  );
+}
+
+function businessRouteProgressLabel(order = {}) {
+  const result = Array.isArray(order.routeResult) ? order.routeResult : [];
+  if (!result.length) return order.status === "approved" ? "待生成下游单据" : "";
+  return result.map((item) => `${item.type === "stockOut" ? "出库" : "采购"}:${item.orderNo}`).join(" / ");
+}
+
+function businessApprovalProgressLabel(order = {}) {
+  if (order.status === "approved" || order.status === "completed") return "已审核";
+  if (order.status === "rejected") return "已驳回";
+  if (order.status === "approving") {
+    const approvers = Array.isArray(order.pendingApprovers) ? order.pendingApprovers.filter(Boolean) : [];
+    const nodeText = order.pendingApprovalNodeName || (order.pendingApprovalNode ? `节点${order.pendingApprovalNode}` : "待审核");
+    return approvers.length ? `${nodeText} / ${approvers.join("、")}` : nodeText;
+  }
+  return "";
+}
+
+function businessPrintOrderValues(moduleKey, item = {}) {
+  return {
+    ...item,
+    subject: businessPreviewSubject(moduleKey, item),
+    businessDate: getOrderDateValue(item),
+    relatedNo: getRelatedOrderNo(item),
+    checkResult: checkResultLabel(item.checkResult || aggregateCheckResult(item.lines || [])),
+    mode: MODE_EXPORT_LABELS[item.mode] || item.mode || "",
+    outboundType: OUTBOUND_TYPE_LABELS[item.outboundType || item.mode] || item.outboundType || item.mode || "",
+    routeProgress: businessRouteProgressLabel(item),
+    approvalProgress: businessApprovalProgressLabel(item),
+    totalQuantity: lineSummaryValue(item, "totalQuantity"),
+    totalAmount: lineSummaryValue(item, "totalAmount"),
+    differenceAmount: item.differenceAmount ?? item.totalAmount ?? "",
+    orderRemark: item.remark || "",
+    status: STATUS_EXPORT_LABELS[item.status] || item.status || "",
+    createTime: item.createTime || "",
+    updateTime: item.updateTime || "",
+  };
+}
+
+function businessPrintColumns(moduleKey, scope) {
+  const columns = [
+    ...exportColumnsForModule(moduleKey),
+    ...(MODULE_PRINT_EXTRA_COLUMNS[moduleKey] || []),
+    { key: "subject", label: "主体信息" },
+    { key: "routeProgress", label: "流转结果" },
+    { key: "approvalProgress", label: "审核进度" },
+    { key: "differenceAmount", label: "差异金额" },
+    { key: "orderRemark", label: "单据备注" },
+    ...businessDetailColumns(moduleKey),
+  ];
+  return columns.filter(
+    (column, index, source) => source.findIndex((item) => item.key === column.key) === index
+  );
+}
+
+function mergeBusinessPrintLine(moduleKey, order = {}, line = {}, index = 0) {
+  const orderValues = businessPrintOrderValues(moduleKey, order || {});
+  return {
+    ...orderValues,
+    ...line,
+    __printKey: `${orderValues.id || orderValues.orderNo || "order"}-${line.materialCode || "line"}-${index + 1}`,
+    orderRemark: orderValues.orderRemark,
+  };
+}
+
+function businessPrintRows(moduleKey, order, rows, scope, options = {}) {
+  const expandDetails = scope === "selected" || Boolean(options.expandDetails);
+  if (expandDetails) {
+    const sourceOrders = scope === "selected" ? (order ? [order] : []) : (rows || []);
+    return sourceOrders.flatMap((item) => {
+      const detailRows = Array.isArray(item?.lines) && item.lines.length ? item.lines : [{}];
+      return detailRows.map((line, index) => mergeBusinessPrintLine(moduleKey, item, line, index));
+    });
+  }
+  return (rows || []).map((item) => businessPrintOrderValues(moduleKey, item));
+}
+
+function businessPrintableRowCount(scope, order, rows, expandDetails = false) {
+  if (scope === "selected") return (order?.lines || []).length;
+  if (expandDetails) {
+    return (rows || []).reduce((sum, item) => sum + Math.max(item?.lines?.length || 0, 1), 0);
+  }
+  return (rows || []).length;
 }
 
 function templateValueLabel(key, value) {
   if (key === "status") return STATUS_LABELS[value] || value || "-";
-  if (key === "amount" || key === "totalAmount") return formatPreviewAmount(value);
+  if (key === "checkResult" || key === "result") return checkResultLabel(value) || "-";
+  if (isMoneyPrintKey(key)) return formatPreviewAmount(value);
   if (value === undefined || value === null || value === "") return "-";
+  if (/(time|date)$/i.test(String(key || ""))) return formatPrintDateValue(value, key);
   return String(value);
 }
 
@@ -2167,16 +2393,18 @@ function limitPrintRows(rows = [], limit = 8) {
   return Number.isFinite(limit) ? rows.slice(0, limit) : rows;
 }
 
-function buildTemplateFields(moduleKey, payload, normalizedTemplate, order, rows) {
+function buildTemplateFields(moduleKey, payload, normalizedTemplate, order, rows, expandDetailsOverride = false) {
   const scope = ["all", "currentPage", "selected"].includes(toTrimmed(payload.scope))
     ? toTrimmed(payload.scope)
     : "selected";
-  const printableRowCount = businessPrintableRowCount(scope, order, rows);
   const blocks = [
     ...normalizedTemplate.layout.header,
     ...normalizedTemplate.layout.summary,
     ...normalizedTemplate.layout.footer,
   ];
+  const expandDetails = expandDetailsOverride || templateUsesBusinessDetails(moduleKey, blocks);
+  const printableRowCount = businessPrintableRowCount(scope, order, rows, expandDetails);
+  const printableValues = businessPrintRows(moduleKey, order, rows, scope, { expandDetails })[0] || {};
   return blocks
     .filter((block) => !block.hidden)
     .slice(0, 6)
@@ -2184,7 +2412,7 @@ function buildTemplateFields(moduleKey, payload, normalizedTemplate, order, rows
       const key = templateFieldKey(block);
       let value = "";
       if (key) {
-        value = order?.[key] ?? rows?.[0]?.[key] ?? "";
+        value = printableValues[key] ?? order?.[key] ?? rows?.[0]?.[key] ?? "";
       } else if (block.key === "title") {
         value = normalizedTemplate.pageConfig?.pageTitle || MODULE_TEMPLATE_META[moduleKey]?.label || moduleKey;
       } else if (block.key === "summary") {
@@ -2223,11 +2451,12 @@ function buildTemplateTable(moduleKey, normalizedTemplate, order, rows, scope, f
     .filter(Boolean);
   if (!selectedColumns.length) return fallbackTable;
 
-  const sourceRows = businessPrintRows(moduleKey, order, rows, scope);
+  const expandDetails = hasBusinessDetailKeys(moduleKey, selectedColumns.map((column) => column.key));
+  const sourceRows = businessPrintRows(moduleKey, order, rows, scope, { expandDetails });
   return {
     columns: selectedColumns.map((column) => column.label),
     rows: limitPrintRows(sourceRows, limit).map((row, index) => ({
-      key: row.id || row.materialCode || row.orderNo || `template-row-${index + 1}`,
+      key: row.__printKey || row.id || row.materialCode || row.orderNo || `template-row-${index + 1}`,
       cells: selectedColumns.map((column) => templateValueLabel(column.key, row?.[column.key])),
     })),
   };
@@ -2239,13 +2468,15 @@ function buildBusinessPrintPreview(moduleKey, payload, template, order, rows) {
   const scope = ["all", "currentPage", "selected"].includes(toTrimmed(payload.scope))
     ? toTrimmed(payload.scope)
     : "selected";
-  const previewRows = scope === "selected" ? buildSelectedPreviewRows(moduleKey, order) : buildBatchPreviewRows(moduleKey, rows);
-  const previewTable = scope === "selected" ? buildSelectedPreviewTable(moduleKey, order) : buildBatchPreviewTable(moduleKey, rows);
+  const previewLimit = Number.POSITIVE_INFINITY;
+  const previewRows = scope === "selected" ? buildSelectedPreviewRows(moduleKey, order, previewLimit) : buildBatchPreviewRows(moduleKey, rows, previewLimit);
+  const previewTable = scope === "selected" ? buildSelectedPreviewTable(moduleKey, order, previewLimit) : buildBatchPreviewTable(moduleKey, rows, previewLimit);
   const normalizedTemplate = normalizeBusinessTemplateContent(template.content || {});
   const hasTemplateContent = Boolean(template.content && (template.content.version || template.content.layout || template.content.blocks));
-  const templateFields = buildTemplateFields(moduleKey, payload, normalizedTemplate, order, rows);
-  const templateTable = buildTemplateTable(moduleKey, normalizedTemplate, order, rows, scope, previewTable);
-  const printableRowCount = businessPrintableRowCount(scope, order, rows);
+  const expandsTemplateDetails = hasTemplateContent && templateUsesBusinessDetails(moduleKey, normalizedTemplate.layout.table);
+  const templateFields = buildTemplateFields(moduleKey, payload, normalizedTemplate, order, rows, expandsTemplateDetails);
+  const templateTable = buildTemplateTable(moduleKey, normalizedTemplate, order, rows, scope, previewTable, previewLimit);
+  const printableRowCount = businessPrintableRowCount(scope, order, rows, expandsTemplateDetails);
 
   return {
     title: normalizedTemplate.pageConfig?.pageTitle || `${moduleLabel}打印预览`,
@@ -2295,7 +2526,8 @@ function buildBusinessPrintDocument(moduleKey, payload, template, order, rows, p
     fallbackTable,
     Number.POSITIVE_INFINITY
   );
-  const printableRowCount = businessPrintableRowCount(scope, order, rows);
+  const expandsTemplateDetails = hasTemplateContent && templateUsesBusinessDetails(moduleKey, normalizedTemplate.layout.table);
+  const printableRowCount = businessPrintableRowCount(scope, order, rows, expandsTemplateDetails);
 
   return {
     title: normalizedTemplate.pageConfig?.pageTitle || `${MODULE_TEMPLATE_META[moduleKey]?.label || moduleKey}打印文档`,
@@ -2353,14 +2585,16 @@ export async function printOrders(moduleKey, payload = {}) {
   const currentPageOrderIds = parseIdList(payload.orderIds || payload.ids)
     .map((id) => Number(id))
     .filter((id) => Number.isFinite(id));
-  const currentPageOrderIdSet = new Set(currentPageOrderIds);
+  const activeOrders = activeItems(orders);
+  const ordersById = new Map(activeOrders.map((item) => [Number(item.id), item]));
+  const requestedOrders = currentPageOrderIds.map((id) => ordersById.get(id)).filter(Boolean);
   const rows = scope === "selected"
-    ? (order ? [order] : [])
-    : scope === "currentPage" && currentPageOrderIdSet.size
-      ? activeItems(orders).filter((item) => currentPageOrderIdSet.has(Number(item.id)))
-      : activeItems(orders);
+    ? (order ? [order] : requestedOrders)
+    : scope === "currentPage" && currentPageOrderIds.length
+      ? requestedOrders
+      : activeOrders;
   const preview = buildBusinessPrintPreview(moduleKey, { ...payload, paperSize, orientation, margin, scope }, template, order, rows);
-  const printableRowCount = businessPrintableRowCount(scope, order, rows);
+  const printableRowCount = preview.summary?.totalRows ?? businessPrintableRowCount(scope, order, rows);
   return {
     moduleKey,
     templateKey: template.key,

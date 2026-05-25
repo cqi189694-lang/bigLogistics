@@ -1214,9 +1214,16 @@ async function createDirectTemplate(moduleKey, payload) {
     delete_flag: 0,
   });
   if (payload.isDefault) {
+    const defaultWhere = {
+      id: { [Op.ne]: row.id },
+      delete_flag: 0,
+      ...(moduleKey === "report-center"
+        ? { report_type: payload.templateType || moduleKey }
+        : { template_type: payload.templateType || moduleKey }),
+    };
     await model.update(
       { is_default: 0, update_time: now() },
-      { where: { id: { [Op.ne]: row.id }, delete_flag: 0 } }
+      { where: defaultWhere }
     );
   }
   return {
@@ -1250,9 +1257,16 @@ async function updateDirectTemplate(moduleKey, id, payload) {
   }
   await row.update(data);
   if (payload.isDefault === 1) {
+    const defaultWhere = {
+      id: { [Op.ne]: row.id },
+      delete_flag: 0,
+      ...(moduleKey === "report-center"
+        ? { report_type: data.report_type ?? row.report_type ?? moduleKey }
+        : { template_type: data.template_type ?? row.template_type ?? moduleKey }),
+    };
     await model.update(
       { is_default: 0, update_time: now() },
-      { where: { id: { [Op.ne]: row.id }, delete_flag: 0 } }
+      { where: defaultWhere }
     );
     await row.update({ is_default: 1, update_time: now() });
   }

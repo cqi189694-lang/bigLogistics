@@ -64,3 +64,5 @@
 - `node --check backend/src/services/prdService.js`
 - `npm run build --workspace frontend`
 - `库存期初维护` 临时写入验证：数量 0、超过 2 位小数、非法审核状态被拒绝；合法记录由后端自动回填单位、默认待审核并按 2 位小数入库后硬删除。
+## 2026-05-19 补充修正
+- 物资档案参考价清空后会随保存请求显式下发为空值，列表回显不再把空值补成 `0`。

@@ -194,7 +194,7 @@
               >
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'index'">{{ record.__detailIndex + 1 }}</template>
-                  <template v-else-if="column.key === 'quantity'">{{ formatNumber(record.quantity) }}</template>
+                  <template v-else-if="column.key === 'quantity'">{{ formatQuantity(record.quantity) }}</template>
                   <template v-else-if="column.key === 'unitPrice'">{{ formatMoney(record.unitPrice) }}</template>
                   <template v-else-if="column.key === 'amount'">{{ formatMoney(record.amount) }}</template>
                   <template v-else>{{ displayValue(record[column.dataIndex || column.key]) }}</template>
@@ -211,7 +211,7 @@
                 </div>
                 <div>
                   <span>{{ detailAmountSummaryLabels.quantity }}</span>
-                  <strong>{{ formatNumber(detailTotalQuantity) }}</strong>
+                  <strong>{{ formatQuantity(detailTotalQuantity) }}</strong>
                 </div>
                 <div>
                   <span>{{ detailAmountSummaryLabels.amount }}</span>
@@ -624,6 +624,11 @@ function displayValue(value) {
 function formatNumber(value) {
   const number = Number(value || 0);
   return Number.isFinite(number) ? number.toFixed(2) : "0.00";
+}
+
+function formatQuantity(value) {
+  const number = Number(value || 0);
+  return Number.isFinite(number) ? number.toLocaleString("zh-CN") : "0";
 }
 
 function formatMoney(value) {

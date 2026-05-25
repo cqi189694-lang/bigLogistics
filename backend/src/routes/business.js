@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   approveOrderController,
+  createPrintTemplateController,
   createOrderController,
   deleteOrderController,
   deleteWarningRecordController,
@@ -30,7 +31,9 @@ import {
   saveWarningConfigController,
   printOrdersController,
   submitOrderController,
+  setDefaultPrintTemplateController,
   timelineController,
+  updatePrintTemplateController,
   updateOrderController,
   handleWarningRecordController,
 } from "../controllers/businessController.js";
@@ -128,6 +131,9 @@ router.get("/:moduleKey/workflow", requireBusinessWorkflow, getModuleWorkflowCon
 router.put("/:moduleKey/workflow", requireBusinessWorkflow, saveModuleWorkflowController);
 router.get("/:moduleKey/export/file", requireBusinessRead, exportOrdersController);
 router.get("/:moduleKey/print/templates", requireBusinessRead, getPrintTemplatesController);
+router.post("/:moduleKey/print/templates", requireBusinessManage, createPrintTemplateController);
+router.put("/:moduleKey/print/templates/:templateId", requireBusinessManage, updatePrintTemplateController);
+router.patch("/:moduleKey/print/templates/:templateId/default", requireBusinessManage, setDefaultPrintTemplateController);
 router.post("/:moduleKey/print", requireBusinessRead, printOrdersController);
 router.get("/:moduleKey/template/file", requireBusinessRead, downloadTemplateController);
 

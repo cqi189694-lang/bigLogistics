@@ -98,7 +98,7 @@
               <template #bodyCell="{ column, record }">
                 <template v-if="column.key === 'status'"><a-tag :color="record.status === 1 ? 'green' : 'default'">{{ record.status === 1 ? '启用' : '禁用' }}</a-tag></template>
                 <template v-else-if="column.key === 'bizStatus'"><a-tag :color="displayBizStatusColor(record)">{{ displayBizStatusLabel(record) }}</a-tag></template>
-                <template v-else-if="column.key === 'referencePrice'">{{ formatMoney(record.referencePrice) }}</template>
+                <template v-else-if="column.key === 'referencePrice'">{{ record.referencePrice == null || record.referencePrice === '' ? '-' : formatMoney(record.referencePrice) }}</template>
                 <template v-else-if="column.key === 'categoryLevel'">第 {{ record.categoryLevel || '-' }} 级</template>
                 <template v-else-if="column.key === 'currentSerialNo' || column.key === 'previewCode'">{{ formatFieldValue(column.key, record[column.dataIndex || column.key], record) }}</template>
                 <template v-else-if="isFlagField(column.key)">{{ formatFlagValue(record[column.dataIndex || column.key]) }}</template>
@@ -236,8 +236,28 @@
         <div class="master-template-layout__sidebar">
           <div class="master-template-panel">
             <strong>模板列表</strong>
-            <a-select v-model:value="templateDrawer.templateId" allow-clear style="width: 100%; margin-top: 12px" :options="templateOptions" @change="loadSelectedTemplate" />
-            <a-input v-model:value="templateDrawer.templateName" style="margin-top: 12px" placeholder="请输入模板名称" />
+            <a-select
+              v-model:value="templateDrawer.templateId"
+              allow-clear
+              class="master-template-select"
+              style="width: 100%; margin-top: 12px"
+              :options="templateOptions"
+              :popup-match-select-width="320"
+              @change="loadSelectedTemplate"
+            >
+              <template #option="{ label }">
+                <a-tooltip :title="label">
+                  <span class="master-template-option-label">{{ label }}</span>
+                </a-tooltip>
+              </template>
+            </a-select>
+            <a-input
+              v-model:value="templateDrawer.templateName"
+              class="master-template-name-input"
+              style="margin-top: 12px"
+              placeholder="请输入模板名称"
+              :title="templateDrawer.templateName"
+            />
           </div>
           <div class="master-template-panel">
             <strong>字段面板</strong>
@@ -345,7 +365,6 @@
       :module-key="currentModuleKey"
       :load-templates="loadMasterPrintTemplates"
       :build-payload="buildMasterPrintPayload"
-      prefer-system-default
       @update:open="unifiedPrintDialog.visible = $event"
     />
   </div>
@@ -401,6 +420,10 @@ const activeConfig = computed(() =>
     : currentPageConfig.value
 );
 const currentModuleKey = computed(() => activeConfig.value.moduleKey);
+const currentTemplateType = computed(() => {
+  const enterpriseType = activeConfig.value.fixedFilters?.enterpriseType;
+  return enterpriseType ? `${currentModuleKey.value}:${enterpriseType}` : currentModuleKey.value;
+});
 const currentModulePermissions = computed(() => activeConfig.value.permissions || {});
 const canViewCurrentModule = computed(() => canReadConfig(activeConfig.value));
 const canManageCurrentModule = computed(() => {
@@ -496,7 +519,13 @@ const rowSelection = computed(() => {
   const needsSelection =
     (canManageCurrentModule.value && (activeConfig.value.allowBatchToggle || activeConfig.value.allowClone)) ||
     (canViewCurrentModule.value && activeConfig.value.allowPrint && activeConfig.value.allowSinglePrint);
-  return needsSelection ? { selectedRowKeys: selectedRowKeys.value, onChange: (keys) => { selectedRowKeys.value = keys; } } : undefined;
+  return needsSelection
+    ? {
+        selectedRowKeys: selectedRowKeys.value,
+        onSelect: handleRowSelect,
+        onSelectAll: handleCurrentPageSelectAll,
+      }
+    : undefined;
 });
 const tableScrollX = computed(() => {
   const selectionWidth = rowSelection.value ? 48 : 0;
@@ -737,12 +766,37 @@ const editorRules = computed(() =>
       })
   )
 );
-const templateOptions = computed(() => templateDrawer.templates.map((item) => ({ label: item.templateName, value: item.id })));
+function enterpriseLegacyTemplateType(template = {}) {
+  const name = String(template.templateName || template.name || "");
+  if (/供应商|supplier/i.test(name)) return "enterprise-dict:supplier";
+  if (/生产厂家|生产厂商|厂家|厂商|manufacturer|mfr/i.test(name)) return "enterprise-dict:manufacturer";
+  return "";
+}
+
+function templateMatchesCurrentContext(template = {}) {
+  const templateType = template.templateType || currentModuleKey.value;
+  if (templateType === currentTemplateType.value) return true;
+  if (currentModuleKey.value === "enterprise-dict" && templateType === "enterprise-dict") {
+    return enterpriseLegacyTemplateType(template) === currentTemplateType.value;
+  }
+  return false;
+}
+
+const currentTemplateRows = computed(() =>
+  templateDrawer.templates.filter((item) => templateMatchesCurrentContext(item))
+);
+const templateOptions = computed(() =>
+  currentTemplateRows.value.map((item) => ({ label: item.templateName, value: item.id }))
+);
 const periodBatchTypeOptions = computed(() => {
   const field = (activeConfig.value.formFields || []).find((item) => item.key === "bizStatus");
   return field?.options || [];
 });
-const templateFields = computed(() => activeConfig.value.columns.filter((item) => !["status", "bizStatus", "actions"].includes(item.key)).map((item) => ({ key: item.key, label: item.title })));
+const templateFields = computed(() =>
+  activeConfig.value.columns
+    .filter((item) => item.key !== "actions")
+    .map((item) => ({ key: item.dataIndex || item.key, label: item.title }))
+);
 const selectedTemplateBlock = computed(() => templateDrawer.blocks.find((item) => item.id === templateDrawer.selectedBlockId) || null);
 const templatePreviewSource = computed(() => selectedRows.value[0] || pagedRows.value[0] || displayRows.value[0] || activeConfig.value.importExample?.[0] || {});
 const templatePreviewEntries = computed(() => templateDrawer.blocks.slice(0, 6).map((block) => ({ label: block.label, value: formatFieldValue(block.key, templatePreviewSource.value?.[block.key], templatePreviewSource.value) })));
@@ -1088,6 +1142,31 @@ function bindTableRow(record) {
   return { class: "master-data-row", onClick: () => openDetail(record) };
 }
 
+function currentPageRowIds() {
+  return pagedRows.value.map((item) => item.id).filter(Boolean);
+}
+
+function handleRowSelect(record, selected) {
+  const id = record?.id;
+  if (!id) return;
+  if (selected) {
+    selectedRowKeys.value = Array.from(new Set([...selectedRowKeys.value, id]));
+    return;
+  }
+  selectedRowKeys.value = selectedRowKeys.value.filter((key) => key !== id);
+}
+
+function handleCurrentPageSelectAll(selected) {
+  const pageIds = currentPageRowIds();
+  if (!pageIds.length) return;
+  if (selected) {
+    selectedRowKeys.value = Array.from(new Set([...selectedRowKeys.value, ...pageIds]));
+    return;
+  }
+  const pageIdSet = new Set(pageIds);
+  selectedRowKeys.value = selectedRowKeys.value.filter((key) => !pageIdSet.has(key));
+}
+
 function normalizeDocumentRuleForm(form) {
   if (currentModuleKey.value !== "document-number-rules") return form;
   const serialLength = Number(form.serialLength || 6);
@@ -1318,7 +1397,8 @@ function printSingleRecord(record) {
 }
 
 async function loadMasterPrintTemplates() {
-  return fetchTemplates(currentModuleKey.value);
+  const templates = await fetchTemplates(currentModuleKey.value);
+  return templates.filter((item) => templateMatchesCurrentContext(item));
 }
 
 function buildMasterPrintPayload() {
@@ -1343,6 +1423,10 @@ function buildMasterPrintPayload() {
   return {
     ids,
     query,
+    templateType: currentTemplateType.value,
+    page: pagination.current,
+    pageSize: pagination.pageSize,
+    scope: selectedRowKeys.value.length ? "selected" : "currentPage",
     columns: activeConfig.value.columns
       .map((column) => ({
         key: column.dataIndex || column.key,
@@ -1355,7 +1439,7 @@ function buildMasterPrintPayload() {
 async function openTemplateDrawer() {
   templateDrawer.visible = true;
   templateDrawer.templateId = undefined;
-  templateDrawer.templateName = `${currentModuleKey.value}-模板-${Date.now()}`;
+  templateDrawer.templateName = `${activeConfig.value.title}-模板-${Date.now()}`;
   templateDrawer.pageTitle = `${activeConfig.value.title}打印模板`;
   templateDrawer.footerNote = "请确认模板字段与当前业务规则保持一致。";
   templateDrawer.blocks = [];
@@ -1370,7 +1454,7 @@ async function openTemplateDrawer() {
 }
 
 function loadSelectedTemplate(templateId) {
-  const template = templateDrawer.templates.find((item) => Number(item.id) === Number(templateId));
+  const template = currentTemplateRows.value.find((item) => Number(item.id) === Number(templateId));
   if (!template) return;
   templateDrawer.templateId = template.id;
   templateDrawer.templateName = template.templateName;
@@ -1443,7 +1527,9 @@ async function saveTemplate() {
   try {
     const payload = {
       templateName: templateDrawer.templateName.trim(),
+      templateType: currentTemplateType.value,
       content: {
+        templateType: currentTemplateType.value,
         pageTitle: templateDrawer.pageTitle,
         footerNote: templateDrawer.footerNote,
         fields: templateFields.value,
@@ -1466,6 +1552,12 @@ async function saveTemplate() {
 
 async function setTemplateDefault() {
   try {
+    const template = templateDrawer.templates.find((item) => Number(item.id) === Number(templateDrawer.templateId));
+    if (template && template.templateType !== currentTemplateType.value) {
+      await updateTemplate(currentModuleKey.value, templateDrawer.templateId, {
+        templateType: currentTemplateType.value,
+      });
+    }
     await setDefaultTemplate(currentModuleKey.value, templateDrawer.templateId);
     templateDrawer.templates = await fetchTemplates(currentModuleKey.value);
     message.success("已设为默认模板");
@@ -1568,6 +1660,21 @@ onMounted(async () => {
 
 <style scoped>
 .master-datetime-cell {
+  white-space: nowrap;
+}
+
+.master-template-select :deep(.ant-select-selection-item) {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.master-template-option-label {
+  display: block;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

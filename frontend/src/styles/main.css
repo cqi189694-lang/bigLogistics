@@ -1292,9 +1292,9 @@ body {
 .print-preview__table-head span,
 .print-preview__table-row span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
 }
 
 .print-preview__row {
@@ -1419,12 +1419,12 @@ body {
 
 .master-template-layout {
   display: grid;
-  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr) minmax(240px, 280px);
+  grid-template-columns: 260px minmax(0, 1fr) 280px;
   gap: 16px;
 }
 
 .master-template-layout--compact {
-  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+  grid-template-columns: 260px minmax(0, 1fr);
 }
 
 .master-template-layout__sidebar,
@@ -1435,10 +1435,39 @@ body {
 }
 
 .master-template-panel {
+  min-width: 0;
   padding: 16px;
   border-radius: 16px;
   border: 1px solid #e8eefb;
   background: linear-gradient(180deg, #fbfcff 0%, #f7faff 100%);
+}
+
+.master-template-select,
+.master-template-name-input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.master-template-select .ant-select-selector,
+.master-template-name-input {
+  max-width: 100%;
+}
+
+.master-template-select .ant-select-selection-item,
+.master-template-select .ant-select-selection-placeholder,
+.master-template-name-input {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.master-template-option-label {
+  display: block;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .master-template-fields {

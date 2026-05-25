@@ -1,5 +1,6 @@
 import {
   approveOrder,
+  createPrintTemplate,
   createOrder,
   deleteOrder,
   deleteWarningConfig,
@@ -29,8 +30,10 @@ import {
   runWarningScan,
   saveModuleWorkflow,
   saveWarningConfig,
+  setDefaultPrintTemplate,
   printOrders,
   submitOrder,
+  updatePrintTemplate,
   updateOrder,
 } from "../services/businessService.js";
 import { success } from "../utils/response.js";
@@ -175,6 +178,32 @@ export async function exportOrdersController(req, res, next) {
 export async function getPrintTemplatesController(req, res, next) {
   try {
     res.json(success(await getPrintTemplates(req.params.moduleKey)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createPrintTemplateController(req, res, next) {
+  try {
+    const payload = { ...req.body, createUser: req.currentUser?.username || req.body?.createUser };
+    res.status(201).json(success(await createPrintTemplate(req.params.moduleKey, payload), "template created"));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updatePrintTemplateController(req, res, next) {
+  try {
+    const payload = { ...req.body, createUser: req.currentUser?.username || req.body?.createUser };
+    res.json(success(await updatePrintTemplate(req.params.moduleKey, req.params.templateId, payload), "template updated"));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function setDefaultPrintTemplateController(req, res, next) {
+  try {
+    res.json(success(await setDefaultPrintTemplate(req.params.moduleKey, req.params.templateId), "default template updated"));
   } catch (error) {
     next(error);
   }

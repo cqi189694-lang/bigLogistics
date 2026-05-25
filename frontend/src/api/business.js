@@ -68,6 +68,18 @@ export function fetchBusinessPrintTemplates(moduleKey) {
   return http.get(`/business/${moduleKey}/print/templates`);
 }
 
+export function createBusinessPrintTemplate(moduleKey, payload) {
+  return http.post(`/business/${moduleKey}/print/templates`, payload);
+}
+
+export function updateBusinessPrintTemplate(moduleKey, templateId, payload) {
+  return http.put(`/business/${moduleKey}/print/templates/${templateId}`, payload);
+}
+
+export function setDefaultBusinessPrintTemplate(moduleKey, templateId) {
+  return http.patch(`/business/${moduleKey}/print/templates/${templateId}/default`);
+}
+
 export function printBusinessOrders(moduleKey, payload = {}) {
   return http.post(`/business/${moduleKey}/print`, payload);
 }

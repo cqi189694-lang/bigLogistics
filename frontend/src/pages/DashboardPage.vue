@@ -16,11 +16,12 @@
         <div class="dashboard-welcome-card__body">
           <h2>大后勤系统看板</h2>
           <ul>
-            <li>当前登录 IP：{{ dashboard.loginInfo.ip }}</li>
+            <li>当前用户：{{ dashboard.loginInfo.userName || accountName }}</li>
+            <li>登录 IP：{{ dashboard.loginInfo.ip }}</li>
             <li>最近操作时间：{{ formatDateTime(dashboard.loginInfo.lastLogin) }}</li>
             <li>聚焦待办、库房风险和报表输出</li>
           </ul>
-          <div class="dashboard-quick-actions">
+          <div v-if="quickLinks.length" class="dashboard-quick-actions">
             <RouterLink v-for="item in quickLinks" :key="item.to" :to="item.to">
               {{ item.label }}
             </RouterLink>
@@ -119,24 +120,34 @@
         <div class="dashboard-date-filter">
           <span>统计时间</span>
           <a-range-picker
+            ref="trendPickerRef"
             v-model:value="trendDateRange"
-            v-model:open="trendPickerOpen"
+            :open="trendPickerOpen"
             value-format="YYYY-MM-DD"
             :allow-clear="false"
             :placeholder="['开始日期', '结束日期']"
             @change="handleTrendDateRangeChange"
+            @openChange="handleTrendPickerOpenChange"
+            @update:open="handleTrendPickerOpenChange"
           />
         </div>
         <a-segmented
           v-model:value="trendRange"
           :options="trendRangeOptions"
           @change="handleTrendRangeChange"
+          @click="handleTrendRangeSegmentClick"
         />
       </div>
 
       <div class="dashboard-chart">
         <div class="dashboard-chart__y-axis">
-          <span v-for="label in yAxisLabels" :key="label">{{ label }}</span>
+          <span
+            v-for="(label, index) in yAxisLabels"
+            :key="label"
+            :style="{ top: yAxisGridTop(index), transform: yAxisLabelTransform(index) }"
+          >
+            {{ label }}
+          </span>
         </div>
         <div class="dashboard-chart__plot">
           <div class="dashboard-chart__body">
@@ -172,7 +183,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 import {
   DatabaseOutlined,
@@ -184,6 +195,11 @@ import { formatDate, formatDateTime } from "../utils/date";
 import { fetchDashboardOverview } from "../api/dashboard";
 import { pageErrorMessage } from "../api/http";
 import { navTree } from "../config/navigation";
+import { businessRoutePermissions } from "../config/businessPermissions";
+import { masterDataRoutePermissions } from "../config/masterDataPermissions";
+import { reportRoutePermissions } from "../config/reportPermissions";
+import { warehouseRoutePermissions } from "../config/warehousePermissions";
+import { useAuth } from "../composables/useAuth";
 
 const TREND_CHART_WIDTH = 1000;
 const TREND_CHART_HEIGHT = 240;
@@ -192,6 +208,8 @@ const error = ref("");
 const trendRange = ref("day");
 const trendDateRange = ref([]);
 const trendPickerOpen = ref(false);
+const trendPickerRef = ref();
+const { currentUser, hasPermission } = useAuth();
 
 const emptyDashboard = {
   loginInfo: { userName: "system", ip: "-", lastLogin: "-" },
@@ -255,6 +273,18 @@ const sectionEntryMap = Object.fromEntries(
   navTree.map((group) => [group.key, group.children[0]?.to]).filter(([, to]) => Boolean(to))
 );
 
+const routePermissionMap = {
+  "/system/users": "sys:user:view",
+  "/system/organizations": ["sys:org:view", "sys:org:manage"],
+  "/system/roles": ["sys:role:view", "sys:role:manage"],
+  "/system/permissions": ["sys:permission:view", "sys:permission:assign"],
+  "/system/logs": "sys:log:view",
+  ...masterDataRoutePermissions,
+  ...businessRoutePermissions,
+  ...warehouseRoutePermissions,
+  ...reportRoutePermissions,
+};
+
 const trendRangeOptions = [
   { label: "近五年", value: "year" },
   { label: "近十二月", value: "month" },
@@ -314,12 +344,16 @@ const topCards = computed(() => [
   },
 ]);
 
-const quickLinks = computed(() => [
+const accountName = computed(() => currentUser.value?.realName || currentUser.value?.username || "system");
+
+const quickLinkCandidates = [
   { label: "\u91c7\u8d2d\u8ba2\u5355", to: "/operations/purchase-orders" },
   { label: "\u5e93\u5b58\u9884\u8b66", to: "/warehouse/inventory-alerts" },
   { label: "\u62a5\u8868\u4e2d\u5fc3", to: sectionEntryMap.reports },
   { label: "\u7528\u6237\u7ba1\u7406", to: "/system/users" },
-]);
+];
+
+const quickLinks = computed(() => quickLinkCandidates.filter((item) => item.to && canAccessPath(item.to)));
 
 const operationModules = computed(() =>
   dashboard.value.operations.modules.map((item) => ({
@@ -374,6 +408,21 @@ const reportStats = computed(() => [
   { label: "\u672c\u6708\u62a5\u8868\u64cd\u4f5c", value: formatNumber(dashboard.value.reports.reportLogsMonth), unit: "\u6b21" },
   { label: "\u4eca\u65e5\u7cfb\u7edf\u64cd\u4f5c", value: formatNumber(dashboard.value.system.systemLogsToday), unit: "\u6b21" },
 ]);
+
+const trendTimeBounds = computed(() => {
+  const points = dashboard.value.trend.points || [];
+  if (!points.length) return null;
+
+  const values = points
+    .map((item) => parseTrendDateValue(item.date))
+    .filter((value) => Number.isFinite(value));
+  if (!values.length) return null;
+
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  return min === max ? null : { min, max };
+});
+
 const trendAxisLabels = computed(() => {
   const points = dashboard.value.trend.points || [];
   if (!points.length) return [];
@@ -385,7 +434,7 @@ const trendAxisLabels = computed(() => {
   return [...new Set(indexes)]
     .map((index) => ({ item: points[index], index }))
     .map(({ item, index }) => {
-      const left = trendPointRatio(index, points.length) * 100;
+      const left = trendPointRatio(item, index, points.length) * 100;
       return {
         index,
         label: formatTrendAxisDate(item.date),
@@ -425,10 +474,32 @@ function formatNumber(value) {
   return Number(value || 0).toLocaleString("zh-CN");
 }
 
+function canAccessPath(path) {
+  const requirement = routePermissionMap[path];
+  if (!requirement) return true;
+  if (Array.isArray(requirement)) return requirement.some((code) => hasPermission(code));
+  return hasPermission(requirement);
+}
+
 function formatTrendAxisDate(value) {
   const text = String(value || "").trim();
   if (/^\d{4}$/.test(text) || /^\d{4}-\d{2}$/.test(text)) return text;
   return formatDate(value);
+}
+
+function parseTrendDateValue(value) {
+  const text = String(value || "").trim();
+  if (/^\d{4}$/.test(text)) return new Date(Number(text), 0, 1).getTime();
+  if (/^\d{4}-\d{2}$/.test(text)) {
+    const [year, month] = text.split("-").map(Number);
+    return new Date(year, month - 1, 1).getTime();
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const [year, month, day] = text.split("-").map(Number);
+    return new Date(year, month - 1, day).getTime();
+  }
+  const timestamp = new Date(text).getTime();
+  return Number.isNaN(timestamp) ? NaN : timestamp;
 }
 
 function niceAxisStep(max) {
@@ -449,7 +520,18 @@ function yAxisGridTop(index) {
   return `${(index / (count - 1)) * 100}%`;
 }
 
-function trendPointRatio(index, total) {
+function yAxisLabelTransform(index) {
+  if (index === 0) return "translateY(0)";
+  if (index === yAxisLabels.value.length - 1) return "translateY(-100%)";
+  return "translateY(-50%)";
+}
+
+function trendPointRatio(item, index, total) {
+  const bounds = trendTimeBounds.value;
+  const timestamp = parseTrendDateValue(item?.date);
+  if (bounds && Number.isFinite(timestamp)) {
+    return Math.max(0, Math.min(1, (timestamp - bounds.min) / (bounds.max - bounds.min)));
+  }
   return total <= 1 ? 0 : index / (total - 1);
 }
 
@@ -462,7 +544,7 @@ function buildPolyline(key) {
   if (!points.length) return `0,${TREND_CHART_HEIGHT} ${TREND_CHART_WIDTH},${TREND_CHART_HEIGHT}`;
   return points
     .map((item, index) => {
-      const x = trendPointRatio(index, points.length) * TREND_CHART_WIDTH;
+      const x = trendPointRatio(item, index, points.length) * TREND_CHART_WIDTH;
       const ratio = Math.max(0, Math.min(1, Number(item[key] || 0) / trendMax.value));
       const y = TREND_CHART_HEIGHT - ratio * TREND_CHART_HEIGHT;
       return `${svgNumber(x)},${svgNumber(y)}`;
@@ -501,13 +583,29 @@ function handleTrendDateRangeChange(value) {
   loadDashboard("custom", value);
 }
 
+function handleTrendPickerOpenChange(open) {
+  trendPickerOpen.value = open;
+}
+
 function handleTrendRangeChange(value) {
   if (value === "custom") {
-    trendPickerOpen.value = true;
+    openTrendPicker();
     return;
   }
   trendPickerOpen.value = false;
   loadDashboard(value);
+}
+
+function handleTrendRangeSegmentClick(event) {
+  if (event.target?.closest?.(".ant-segmented-item")?.textContent?.trim() !== "自定义") return;
+  trendRange.value = "custom";
+  openTrendPicker();
+}
+
+async function openTrendPicker() {
+  trendPickerOpen.value = true;
+  await nextTick();
+  trendPickerRef.value?.focus?.();
 }
 
 onMounted(loadDashboard);
@@ -820,13 +918,16 @@ onMounted(loadDashboard);
 }
 
 .dashboard-chart__y-axis {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  position: relative;
   height: 240px;
   padding: 0 12px 0 0;
   color: #7b8795;
   text-align: right;
+}
+
+.dashboard-chart__y-axis span {
+  position: absolute;
+  right: 12px;
 }
 
 .dashboard-chart__plot {

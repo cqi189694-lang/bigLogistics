@@ -244,7 +244,7 @@ const ORDER_SPECS = {
         remark: row.remark || "",
         status: row.check_status || "draft",
         checkResult: aggregateCheckResult(lines),
-        totalQuantity: Number(row.material_total_count || 0),
+        totalQuantity: stockCheckQuantityTotal(lines),
         totalAmount: Number(row.difference_total_amount || 0),
         differenceAmount: Number(row.difference_total_amount || 0),
         lines,
@@ -423,6 +423,10 @@ const INVENTORY_APPROVED_STATUSES = new Set(["approved", "completed", "success",
 function isInventoryApprovedStatus(value) {
   const text = String(value || "").trim();
   return INVENTORY_APPROVED_STATUSES.has(text) || INVENTORY_APPROVED_STATUSES.has(text.toLowerCase());
+}
+
+function stockCheckQuantityTotal(lines = []) {
+  return round2(lines.reduce((sum, line) => sum + Number(line.actualQuantity ?? line.quantity ?? 0), 0));
 }
 
 function aggregateCheckResult(lines = []) {

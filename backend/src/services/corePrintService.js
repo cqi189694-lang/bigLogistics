@@ -173,21 +173,192 @@ function normalizePrintOptions(payload = {}) {
   };
 }
 
-function formatPreviewValue(key, value) {
+const CURRENCY_SYMBOL = "\u00a5";
+
+const PRINT_FIELD_ALIASES = {
+  enterpriseTypeLabel: ["enterpriseType", "enterprise_type"],
+  contactAddress: ["address", "contact_address"],
+  categoryName: ["categoryName", "categoryId", "category_id"],
+  supplierName: ["supplierName", "supplierCode", "supplier_code"],
+  manufacturerName: ["manufacturerName", "manufacturerCode", "manufacturer_code"],
+  materialName: ["materialName", "materialCode", "material_code"],
+  warehouseName: ["warehouseName", "warehouseCode", "warehouse_code"],
+  managerName: ["managerName", "managerUserId", "manager_user_id"],
+  dictSourceLabel: ["dictSource", "dict_source"],
+};
+
+function replacementCharCount(value) {
+  return (String(value || "").match(/\uFFFD/g) || []).length;
+}
+
+function hasPreviewValue(value) {
+  return value !== undefined && value !== null && value !== "";
+}
+
+function padDatePart(value) {
+  return String(value).padStart(2, "0");
+}
+
+function formatPrintDateValue(value, key = "") {
+  const text = String(value ?? "").trim();
+  if (!text) return "-";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+
+  const date = value instanceof Date ? value : new Date(text);
+  if (Number.isNaN(date.getTime())) {
+    return text.replace("T", " ").replace(/Z$/i, "").replace(/\.\d{3}$/, "");
+  }
+
+  const dateText = `${date.getFullYear()}-${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())}`;
+  if (/date$/i.test(String(key || "")) && !/time$/i.test(String(key || ""))) return dateText;
+  return `${dateText} ${padDatePart(date.getHours())}:${padDatePart(date.getMinutes())}:${padDatePart(date.getSeconds())}`;
+}
+
+function isCurrencyFieldKey(key) {
+  return /(amount|price)$/i.test(String(key || ""));
+}
+
+function formatPrintCurrency(value) {
+  const normalized = String(value ?? "").replace(/[￥\u00a5,\s]/g, "");
+  const amount = Number(normalized);
+  return Number.isFinite(amount) ? `${CURRENCY_SYMBOL}${amount.toFixed(2)}` : "-";
+}
+
+function toSnakeCase(key) {
+  return String(key || "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[-\s]+/g, "_")
+    .toLowerCase();
+}
+
+function valueQuality(value) {
+  if (!hasPreviewValue(value)) return Number.POSITIVE_INFINITY;
+  return replacementCharCount(value);
+}
+
+function rawOf(row = {}) {
+  return row && typeof row.raw === "object" && row.raw ? row.raw : {};
+}
+
+function previewValueCandidates(key) {
+  const directKeys = [key, toSnakeCase(key), ...(PRINT_FIELD_ALIASES[key] || [])];
+  return Array.from(new Set(directKeys.filter(Boolean).flatMap((item) => [item, toSnakeCase(item)])));
+}
+
+function resolvePreviewValue(row = {}, key) {
+  const raw = rawOf(row);
+  let selected;
+
+  for (const candidate of previewValueCandidates(key)) {
+    const values = [row?.[candidate], raw?.[candidate]];
+    for (const value of values) {
+      if (!hasPreviewValue(value)) continue;
+      if (!hasPreviewValue(selected) || valueQuality(value) < valueQuality(selected)) {
+        selected = value;
+      }
+    }
+  }
+
+  return selected;
+}
+
+function resolvePreviewText(row = {}, key) {
+  const value = resolvePreviewValue(row, key);
+  return hasPreviewValue(value) ? String(value).trim() : "";
+}
+
+function trailingNumber(value, fallback = "") {
+  const matched = String(value || fallback || "").match(/(\d+)$/);
+  return matched?.[1] || "";
+}
+
+function semanticFallbackText(key, row = {}, original = "") {
+  const enterpriseType = resolvePreviewText(row, "enterpriseType");
+  const suffix = trailingNumber(original, resolvePreviewText(row, "code"));
+  if (key === "name" && enterpriseType === "manufacturer") return `厂家${suffix}`;
+  if (key === "name" && enterpriseType === "supplier") return `供应商${suffix}`;
+  if (key === "contactPerson") return `联系人${suffix}`;
+  if (key === "contactAddress" || key === "address") return `地址${suffix}`;
+  if (key === "supplyScope") return `供货范围${suffix}`;
+  if (key === "remark") return `备注${suffix}`;
+  return "";
+}
+
+function cleanBrokenText(key, value, row = {}) {
+  const text = String(value ?? "").trim();
+  if (!replacementCharCount(text)) return text;
+
+  const semanticText = semanticFallbackText(key, row, text);
+  if (semanticText) return semanticText;
+
+  const cleaned = text.replace(/\uFFFD+/g, "").replace(/\s+/g, " ").trim();
+  return cleaned || "-";
+}
+
+function mapPreviewLabel(key, value, row = {}) {
+  const text = String(value ?? "").trim();
+  if (key === "enterpriseTypeLabel" || key === "enterpriseType") {
+    const enterpriseType = text || resolvePreviewText(row, "enterpriseType");
+    return {
+      supplier: "供应商",
+      manufacturer: "生产厂商",
+    }[enterpriseType] || enterpriseType;
+  }
+  if (key === "status") {
+    if (Number(value) === 1 || text === "enabled") return "启用";
+    if (Number(value) === 0 || text === "disabled") return "禁用";
+  }
+  if (key === "bizStatus") {
+    return {
+      normal: "正常",
+      preClosed: "预月结",
+      closed: "已月结",
+      sealed: "暂封",
+      draft: "草稿",
+      submitted: "已提交",
+      approving: "审核中",
+      approved: "已审核",
+      rejected: "驳回",
+      generated: "已生成",
+      completed: "已完成",
+      cancelled: "已取消",
+      disabled: "停用",
+      enabled: "启用",
+    }[text] || value;
+  }
+  if (key === "dictSourceLabel" || key === "dictSource") {
+    return {
+      system: "系统预置",
+      custom: "自定义",
+    }[text] || value;
+  }
+  return value;
+}
+
+function formatPreviewValue(key, value, row = {}) {
   if (value === undefined || value === null || value === "") return "-";
   if (/flag$/i.test(String(key || ""))) {
     return Number(value) === 1 || value === true ? "是" : "否";
   }
   if (Array.isArray(value)) {
-    return value.map((item) => formatPreviewValue(key, item)).join(", ");
+    return value.map((item) => formatPreviewValue(key, item, row)).join(", ");
   }
-  if (typeof value === "object") {
-    return JSON.stringify(value);
+  const mappedValue = mapPreviewLabel(key, value, row);
+  if (isCurrencyFieldKey(key)) {
+    return formatPrintCurrency(mappedValue);
   }
   if (/(time|date)$/i.test(String(key || ""))) {
-    return String(value).replace("T", " ").replace("Z", "");
+    return formatPrintDateValue(mappedValue, key);
   }
-  return String(value);
+  if (typeof value === "object") {
+    return cleanBrokenText(key, JSON.stringify(value), row);
+  }
+  return cleanBrokenText(key, mappedValue, row);
+}
+
+function formatResolvedPreviewValue(row = {}, key, emptyValue = "-") {
+  const value = resolvePreviewValue(row, key);
+  return hasPreviewValue(value) ? formatPreviewValue(key, value, row) : emptyValue;
 }
 
 function humanizeKey(key) {
@@ -228,8 +399,80 @@ function resolvePreviewColumns(rows = [], requestedColumns = []) {
 
 function selectRowsByIds(rows = [], ids = []) {
   if (!ids.length) return rows;
-  const idSet = new Set(ids.map((item) => String(item)));
-  return rows.filter((item, index) => idSet.has(String(item?.id ?? item?.code ?? index)));
+  const rowsByKey = new Map();
+  rows.forEach((item, index) => {
+    for (const key of [item?.id, item?.code, index]) {
+      if (key !== undefined && key !== null && !rowsByKey.has(String(key))) {
+        rowsByKey.set(String(key), item);
+      }
+    }
+  });
+  return ids.map((id) => rowsByKey.get(String(id))).filter(Boolean);
+}
+
+async function listAllPrdRows(moduleKey) {
+  const result = await listRecords(moduleKey, { page: 1, pageSize: 100000 });
+  return Array.isArray(result?.data) ? result.data : [];
+}
+
+function mapRowsByKey(rows = [], key) {
+  return new Map(
+    rows
+      .map((row) => [normalizeText(row?.[key]), row])
+      .filter(([value]) => value)
+  );
+}
+
+function displayName(row = {}) {
+  return row.name || row.realName || row.username || row.code || "";
+}
+
+async function enrichPrdPrintRows(moduleKey, rows = []) {
+  if (!rows.length) return rows;
+  if (!["material-master", "material-supplier-catalog", "warehouse-archives", "inventory-opening"].includes(moduleKey)) {
+    return rows;
+  }
+
+  const [enterprises, categories, materials, warehouses, users] = await Promise.all([
+    ["material-master", "material-supplier-catalog"].includes(moduleKey) ? listAllPrdRows("enterprise-dict") : [],
+    moduleKey === "material-master" ? listAllPrdRows("material-categories") : [],
+    ["material-supplier-catalog", "inventory-opening"].includes(moduleKey) ? listAllPrdRows("material-master") : [],
+    moduleKey === "inventory-opening" ? listAllPrdRows("warehouse-archives") : [],
+    moduleKey === "warehouse-archives" ? listAllPrdRows("users") : [],
+  ]);
+  const enterpriseByCode = mapRowsByKey(enterprises, "code");
+  const categoryById = mapRowsByKey(categories, "id");
+  const materialByCode = mapRowsByKey(materials, "code");
+  const warehouseByCode = mapRowsByKey(warehouses, "code");
+  const userById = mapRowsByKey(users, "id");
+
+  return rows.map((row) => ({
+    ...row,
+    ...(moduleKey === "material-master"
+      ? {
+          categoryName: displayName(categoryById.get(normalizeText(row.categoryId))) || row.categoryName || row.categoryId || "",
+          supplierName: displayName(enterpriseByCode.get(normalizeText(row.supplierCode))) || row.supplierName || row.supplierCode || "",
+          manufacturerName: displayName(enterpriseByCode.get(normalizeText(row.manufacturerCode))) || row.manufacturerName || row.manufacturerCode || "",
+        }
+      : {}),
+    ...(moduleKey === "material-supplier-catalog"
+      ? {
+          materialName: displayName(materialByCode.get(normalizeText(row.materialCode))) || row.materialName || row.materialCode || "",
+          supplierName: displayName(enterpriseByCode.get(normalizeText(row.supplierCode))) || row.supplierName || row.supplierCode || "",
+        }
+      : {}),
+    ...(moduleKey === "warehouse-archives"
+      ? {
+          managerName: displayName(userById.get(normalizeText(row.managerUserId))) || row.managerName || row.managerUserId || "",
+        }
+      : {}),
+    ...(moduleKey === "inventory-opening"
+      ? {
+          materialName: displayName(materialByCode.get(normalizeText(row.materialCode))) || row.materialName || row.materialCode || "",
+          warehouseName: displayName(warehouseByCode.get(normalizeText(row.warehouseCode))) || row.warehouseName || row.warehouseCode || "",
+        }
+      : {}),
+  }));
 }
 
 function pickTemplate(templates = [], templateId, useSystemDefault = false) {
@@ -241,6 +484,24 @@ function pickTemplate(templates = [], templateId, useSystemDefault = false) {
     templates[0] ||
     null
   );
+}
+
+function enterpriseLegacyTemplateType(template = {}) {
+  const name = normalizeText(template.templateName || template.name || "");
+  if (/供应商|supplier/i.test(name)) return "enterprise-dict:supplier";
+  if (/生产厂家|生产厂商|厂家|厂商|manufacturer|mfr/i.test(name)) return "enterprise-dict:manufacturer";
+  return "";
+}
+
+function templateMatchesPrintType(template = {}, templateType = "", moduleKey = "") {
+  const requestedType = normalizeText(templateType);
+  if (!requestedType) return true;
+  const actualType = normalizeText(template.templateType || moduleKey);
+  if (actualType === requestedType) return true;
+  if (moduleKey === "enterprise-dict" && actualType === "enterprise-dict") {
+    return enterpriseLegacyTemplateType(template) === requestedType;
+  }
+  return false;
 }
 
 function limitedPrintRows(rows = [], limit = PRINT_PREVIEW_ROW_LIMIT) {
@@ -306,15 +567,15 @@ function buildGenericPreviewRows(rows = [], columns = [], limit = PRINT_PREVIEW_
   return limitedPrintRows(rows, limit).map((row, index) => ({
     key: row.id || row.code || `preview-${index + 1}`,
     primary:
-      (primaryColumn?.key ? formatPreviewValue(primaryColumn.key, row?.[primaryColumn.key]) : null) ||
-      row?.name ||
-      row?.code ||
+      (primaryColumn?.key ? formatResolvedPreviewValue(row, primaryColumn.key, "") : "") ||
+      formatResolvedPreviewValue(row, "name", "") ||
+      formatResolvedPreviewValue(row, "code", "") ||
       `第 ${index + 1} 条`,
     secondary: [secondaryColumn, amountColumn]
       .filter(Boolean)
-      .map((column) => `${column.label}: ${formatPreviewValue(column.key, row?.[column.key])}`)
+      .map((column) => `${column.label}: ${formatResolvedPreviewValue(row, column.key)}`)
       .join(" / ") || "-",
-    amount: amountColumn?.key ? formatPreviewValue(amountColumn.key, row?.[amountColumn.key]) : "-",
+    amount: amountColumn?.key ? formatResolvedPreviewValue(row, amountColumn.key) : "-",
   }));
 }
 
@@ -323,7 +584,7 @@ function buildGenericPreviewTable(rows = [], columns = [], limit = PRINT_PREVIEW
     columns: columns.map((column) => column.label),
     rows: limitedPrintRows(rows, limit).map((row, index) => ({
       key: row.id || row.code || `table-${index + 1}`,
-      cells: columns.map((column) => formatPreviewValue(column.key, row?.[column.key])),
+      cells: columns.map((column) => formatResolvedPreviewValue(row, column.key)),
     })),
   };
 }
@@ -377,8 +638,8 @@ function buildGenericPreviewResult({
       { label: "打印范围", value: scopeLabel },
       { label: "记录数", value: String(rows.length) },
     ],
-    rows: buildGenericPreviewRows(rows, displayColumns),
-    table: buildGenericPreviewTable(rows, displayColumns),
+    rows: buildGenericPreviewRows(rows, displayColumns, Number.POSITIVE_INFINITY),
+    table: buildGenericPreviewTable(rows, displayColumns, Number.POSITIVE_INFINITY),
     footer: normalizedTemplate.pageConfig?.footerNote || "当前预览基于真实数据生成，可继续打印或返回调整参数。",
     watermark: normalizedTemplate.pageConfig?.watermark || "",
     summary: {
@@ -577,8 +838,14 @@ async function buildPrdModulePreview(context, payload = {}) {
     }),
     listTemplates(context.moduleKey),
   ]);
-  const rows = selectRowsByIds(Array.isArray(recordsResult?.data) ? recordsResult.data : [], ids);
-  const template = pickTemplate(templates, payload.templateId, Boolean(payload.useSystemDefault));
+  const rows = await enrichPrdPrintRows(
+    context.moduleKey,
+    selectRowsByIds(Array.isArray(recordsResult?.data) ? recordsResult.data : [], ids)
+  );
+  const scopedTemplates = templates.filter((item) =>
+    templateMatchesPrintType(item, payload.templateType, context.moduleKey)
+  );
+  const template = pickTemplate(scopedTemplates, payload.templateId, Boolean(payload.useSystemDefault));
   const options = normalizePrintOptions(payload);
   const columns = resolvePreviewColumns(rows, payload.columns);
 

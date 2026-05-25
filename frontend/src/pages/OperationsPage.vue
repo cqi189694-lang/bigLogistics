@@ -59,7 +59,7 @@
       :can-export="canReadCurrentModule"
       :can-print="canReadCurrentModule"
       :can-download-template="canReadCurrentModule"
-      :supports-template-design="currentModuleSupportsTemplateDesign"
+      :supports-template-design="currentModuleSupportsTemplateDesign && canManageCurrentModule"
       :can-manage-workflow="canManageWorkflowForCurrentModule"
       :can-view-logs="canReadCurrentModule"
       @switch-module="handleWorkbenchModuleChange"
@@ -224,6 +224,125 @@
       </a-form>
     </a-modal>
 
+    <a-drawer v-model:open="templateDrawer.visible" title="业务作业打印模板设计器" width="1220" destroy-on-close>
+      <div class="master-template-layout">
+        <div class="master-template-layout__sidebar">
+          <div class="master-template-panel">
+            <strong>模板列表</strong>
+            <a-select
+              v-model:value="templateDrawer.templateId"
+              allow-clear
+              class="master-template-select"
+              style="margin-top: 12px"
+              :options="templateOptions"
+              :popup-match-select-width="320"
+              @change="loadSelectedTemplate"
+            >
+              <template #option="{ label }">
+                <a-tooltip :title="label">
+                  <span class="master-template-option-label">{{ label }}</span>
+                </a-tooltip>
+              </template>
+            </a-select>
+            <a-input
+              v-model:value="templateDrawer.templateName"
+              class="master-template-name-input"
+              style="margin-top: 12px"
+              placeholder="请输入模板名称"
+              :title="templateDrawer.templateName"
+            />
+          </div>
+          <div class="master-template-panel">
+            <strong>字段面板</strong>
+            <div class="master-template-fields master-template-fields--stack">
+              <button
+                v-for="field in templateFields"
+                :key="field.key"
+                type="button"
+                class="master-template-palette"
+                draggable="true"
+                @click="appendTemplateField(field)"
+                @dragstart="handlePaletteDragStart(field)"
+                @dragend="clearTemplateDragState"
+              >
+                <strong>{{ field.label }}</strong>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="master-template-layout__canvas">
+          <div class="master-template-panel">
+            <div class="master-template-canvas__toolbar">
+              <div>
+                <strong>拖拽画布</strong>
+              </div>
+              <a-space>
+                <a-button size="small" @click="previewTemplate">预览提示</a-button>
+                <a-button size="small" danger :disabled="!selectedTemplateBlock" @click="removeTemplateField">删除字段</a-button>
+              </a-space>
+            </div>
+            <div class="master-template-canvas" @dragover.prevent @drop.prevent="handleTemplateDrop(templateDrawer.blocks.length)">
+              <div class="master-template-drop-slot" :class="{ 'is-active': templateDrawer.dropIndex === 0 }" @dragover.prevent="setTemplateDropIndex(0)" @dragleave="clearTemplateDropIndex(0)" @drop.prevent="handleTemplateDrop(0)">
+                <span>{{ templateDrawer.blocks.length ? '拖到这里插入到顶部' : '拖拽字段到这里开始设计' }}</span>
+              </div>
+              <template v-for="(block, index) in templateDrawer.blocks" :key="block.id">
+                <div class="master-template-block" :class="{ 'is-active': block.id === templateDrawer.selectedBlockId }" draggable="true" @click="templateDrawer.selectedBlockId = block.id" @dragstart="handleBlockDragStart(block.id)" @dragend="clearTemplateDragState">
+                  <div class="master-template-block__meta">
+                    <strong>{{ block.label }}</strong>
+                    <span>{{ block.bold ? '加粗' : '常规' }}</span>
+                  </div>
+                  <div class="master-template-block__config">
+                    <span>{{ templateAlignLabel(block.align) }}</span>
+                    <span>{{ block.fontSize }}px</span>
+                  </div>
+                </div>
+                <div class="master-template-drop-slot" :class="{ 'is-active': templateDrawer.dropIndex === index + 1 }" @dragover.prevent="setTemplateDropIndex(index + 1)" @dragleave="clearTemplateDropIndex(index + 1)" @drop.prevent="handleTemplateDrop(index + 1)">
+                  <span>拖到这里继续插入</span>
+                </div>
+              </template>
+              <a-empty v-if="!templateDrawer.blocks.length" description="当前模板还没有字段，先从左侧拖入需要展示的字段。" />
+            </div>
+          </div>
+        </div>
+
+        <div class="master-template-layout__props">
+          <div class="master-template-panel">
+            <strong>模板配置</strong>
+            <a-form layout="vertical" style="margin-top: 12px">
+              <a-form-item label="页面标题"><a-input v-model:value="templateDrawer.pageTitle" /></a-form-item>
+              <a-form-item label="页脚备注"><a-textarea v-model:value="templateDrawer.footerNote" :rows="4" /></a-form-item>
+            </a-form>
+          </div>
+          <div v-if="selectedTemplateBlock" class="master-template-panel">
+            <strong>字段配置</strong>
+            <a-form layout="vertical" style="margin-top: 12px">
+              <a-form-item label="显示名称"><a-input v-model:value="selectedTemplateBlock.label" /></a-form-item>
+              <a-form-item label="对齐方式"><a-select v-model:value="selectedTemplateBlock.align" :options="templateAlignOptions" /></a-form-item>
+              <a-form-item label="显示宽度"><a-input v-model:value="selectedTemplateBlock.width" /></a-form-item>
+              <a-form-item label="字号"><a-input-number v-model:value="selectedTemplateBlock.fontSize" :min="12" :max="32" style="width: 100%" /></a-form-item>
+              <a-form-item label="字重"><a-select v-model:value="selectedTemplateBlock.bold" :options="templateBoldOptions" /></a-form-item>
+            </a-form>
+          </div>
+          <div class="master-template-panel">
+            <div class="master-detail-list" style="margin-top: 12px">
+              <div v-for="preview in templatePreviewEntries" :key="preview.label" class="master-detail-item">
+                <span>{{ preview.label }}</span>
+                <strong>{{ preview.value }}</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <a-space>
+          <a-button @click="templateDrawer.visible = false">关闭</a-button>
+          <a-button :disabled="!templateDrawer.templateId" @click="setTemplateDefault">设为默认</a-button>
+          <a-button type="primary" @click="saveTemplate">保存模板</a-button>
+        </a-space>
+      </template>
+    </a-drawer>
+
     <UnifiedPrintDialog
       :open="unifiedPrintDialog.visible"
       :title="unifiedPrintDialog.title"
@@ -251,6 +370,7 @@ import { formatDate, formatDateTime } from "../utils/date";
 import { DICTIONARY_TYPES, buildDictionaryOptionMap } from "../utils/dictionaryOptions";
 import {
   approveBusinessOrder,
+  createBusinessPrintTemplate,
   createBusinessOrder,
   deleteBusinessOrder,
   deleteWarningConfig,
@@ -280,7 +400,9 @@ import {
   runWarningScan,
   saveBusinessWorkflow,
   saveWarningConfig,
+  setDefaultBusinessPrintTemplate,
   submitBusinessOrder,
+  updateBusinessPrintTemplate,
   updateBusinessOrder,
 } from "../api/business";
 import { warehousePermissions } from "../config/warehousePermissions";
@@ -625,6 +747,18 @@ const warningConfigPagination = reactive({ current: 1, pageSize: 5, total: 0, sh
 const modal = reactive({ visible: false, mode: "create", editId: null, form: {} });
 const modalError = ref("");
 const exportDialog = reactive({ visible: false, format: "excel", scope: "all" });
+const templateDrawer = reactive({
+  visible: false,
+  templateId: undefined,
+  templateName: "",
+  pageTitle: "",
+  footerNote: "",
+  templates: [],
+  blocks: [],
+  selectedBlockId: undefined,
+  dragging: null,
+  dropIndex: null,
+});
 const unifiedPrintDialog = reactive({
   visible: false,
   title: "统一打印",
@@ -636,6 +770,8 @@ const selectedMonthlyRecordIds = ref([]);
 const selectedCheckReportIds = ref([]);
 const selectedWarningRecordIds = ref([]);
 const selectedWarningConfigIds = ref([]);
+const templateAlignOptions = [{ label: "左对齐", value: "left" }, { label: "居中", value: "center" }, { label: "右对齐", value: "right" }];
+const templateBoldOptions = [{ label: "常规", value: false }, { label: "加粗", value: true }];
 
 const monthlyForm = reactive({
   warehouseCode: undefined,
@@ -699,6 +835,7 @@ const materialLookup = computed(() => {
 });
 const currentConfig = computed(() => moduleConfigs[currentModule.value] || {});
 const currentTemplateConfig = computed(() => businessTemplateConfigs[currentModule.value] || null);
+const currentBusinessTemplateType = computed(() => currentTemplateConfig.value?.templateType || currentModule.value);
 const currentModuleSupportsTemplateDesign = computed(() => !!currentTemplateConfig.value);
 const currentModulePermission = computed(() => businessModulePermissions[currentModule.value] || {});
 const canReadCurrentModule = computed(() =>
@@ -1179,6 +1316,266 @@ const currentTableColumns = computed(() => {
   ];
 });
 
+function businessTemplateBelongsToCurrentModule(item = {}) {
+  if (!item || item.scope === "system" || !item.id) return false;
+  const itemType = item.templateType || item.content?.templateType || item.content?.moduleKey || currentBusinessTemplateType.value;
+  const itemModuleKey = item.content?.moduleKey || currentModule.value;
+  return itemType === currentBusinessTemplateType.value && itemModuleKey === currentModule.value;
+}
+
+const currentModuleTemplateRows = computed(() =>
+  templateDrawer.templates.filter((item) => businessTemplateBelongsToCurrentModule(item))
+);
+
+const templateOptions = computed(() =>
+  currentModuleTemplateRows.value.map((item) => ({
+    label: Number(item.isDefault) === 1 || item.isDefault ? `${item.templateName || item.name}（默认）` : item.templateName || item.name,
+    value: item.id,
+  }))
+);
+
+const businessTemplateOrderFields = {
+  purchase: [
+    { key: "orderNo", label: "单号" },
+    { key: "mode", label: "来源方式" },
+    { key: "purchaseDept", label: "采购科室" },
+    { key: "purchaseUser", label: "采购人" },
+    { key: "supplierCode", label: "供应商" },
+    { key: "contactInfo", label: "联系方式" },
+    { key: "arrivalDeadline", label: "到货截止" },
+    { key: "relatedRequisitionNo", label: "关联请领单号" },
+    { key: "relatedNo", label: "关联单号" },
+    { key: "routeProgress", label: "流转结果" },
+    { key: "approvalProgress", label: "审核进度" },
+    { key: "status", label: "状态" },
+    { key: "totalQuantity", label: "总数量" },
+    { key: "totalAmount", label: "总金额" },
+    { key: "orderRemark", label: "单据备注" },
+    { key: "createTime", label: "创建时间" },
+    { key: "businessDate", label: "业务日期" },
+    { key: "subject", label: "主体信息" },
+  ],
+  requisition: [
+    { key: "orderNo", label: "单号" },
+    { key: "mode", label: "来源方式" },
+    { key: "requisitionType", label: "请领类型" },
+    { key: "requestDept", label: "请领科室" },
+    { key: "parentWarehouse", label: "上级库房" },
+    { key: "requestUser", label: "请领人" },
+    { key: "requestTime", label: "请领日期" },
+    { key: "relatedHistoryNo", label: "关联历史单号" },
+    { key: "relatedNo", label: "关联单号" },
+    { key: "routeProgress", label: "流转结果" },
+    { key: "approvalProgress", label: "审核进度" },
+    { key: "status", label: "状态" },
+    { key: "totalQuantity", label: "总数量" },
+    { key: "totalAmount", label: "总金额" },
+    { key: "orderRemark", label: "单据备注" },
+    { key: "createTime", label: "创建时间" },
+    { key: "businessDate", label: "业务日期" },
+    { key: "subject", label: "主体信息" },
+  ],
+  stockIn: [
+    { key: "orderNo", label: "单号" },
+    { key: "mode", label: "来源方式" },
+    { key: "purchaseDept", label: "采购科室" },
+    { key: "storekeeper", label: "库管员" },
+    { key: "purchaser", label: "采购员" },
+    { key: "supplierCode", label: "供应商" },
+    { key: "warehouseCode", label: "入库库房" },
+    { key: "receiver", label: "收货人" },
+    { key: "deliveryNo", label: "送货单号" },
+    { key: "inboundTime", label: "入库日期" },
+    { key: "relatedPurchaseNo", label: "关联采购单号" },
+    { key: "relatedNo", label: "关联单号" },
+    { key: "routeProgress", label: "流转结果" },
+    { key: "approvalProgress", label: "审核进度" },
+    { key: "status", label: "状态" },
+    { key: "totalQuantity", label: "总数量" },
+    { key: "totalAmount", label: "总金额" },
+    { key: "orderRemark", label: "单据备注" },
+    { key: "createTime", label: "创建时间" },
+    { key: "businessDate", label: "业务日期" },
+    { key: "subject", label: "主体信息" },
+  ],
+  stockOut: [
+    { key: "orderNo", label: "单号" },
+    { key: "mode", label: "来源方式" },
+    { key: "outboundType", label: "出库类型" },
+    { key: "useDept", label: "领用科室" },
+    { key: "useUser", label: "领用人" },
+    { key: "warehouseCode", label: "出库库房" },
+    { key: "outboundTime", label: "出库日期" },
+    { key: "relatedRequisitionNo", label: "关联请领单号" },
+    { key: "relatedStockInNo", label: "关联入库单号" },
+    { key: "relatedNo", label: "关联单号" },
+    { key: "routeProgress", label: "流转结果" },
+    { key: "approvalProgress", label: "审核进度" },
+    { key: "status", label: "状态" },
+    { key: "totalQuantity", label: "总数量" },
+    { key: "totalAmount", label: "总金额" },
+    { key: "orderRemark", label: "单据备注" },
+    { key: "createTime", label: "创建时间" },
+    { key: "businessDate", label: "业务日期" },
+    { key: "subject", label: "主体信息" },
+  ],
+  stockCheck: [
+    { key: "orderNo", label: "单号" },
+    { key: "mode", label: "来源方式" },
+    { key: "checkNo", label: "盘点单号" },
+    { key: "warehouseCode", label: "盘点库房" },
+    { key: "checker", label: "盘点人" },
+    { key: "checkDate", label: "盘点日期" },
+    { key: "checkResult", label: "盘点结果" },
+    { key: "routeProgress", label: "流转结果" },
+    { key: "approvalProgress", label: "审核进度" },
+    { key: "status", label: "状态" },
+    { key: "totalQuantity", label: "总数量" },
+    { key: "totalAmount", label: "总金额" },
+    { key: "differenceAmount", label: "差异金额" },
+    { key: "orderRemark", label: "单据备注" },
+    { key: "createTime", label: "创建时间" },
+    { key: "businessDate", label: "业务日期" },
+    { key: "subject", label: "主体信息" },
+  ],
+  returnOrder: [
+    { key: "orderNo", label: "单号" },
+    { key: "mode", label: "来源方式" },
+    { key: "returnNo", label: "退货单号" },
+    { key: "supplierCode", label: "供应商" },
+    { key: "purchaseDept", label: "采购科室" },
+    { key: "warehouseCode", label: "退货库房" },
+    { key: "returnPerson", label: "退货人" },
+    { key: "returnDate", label: "退货日期" },
+    { key: "relatedStockInNo", label: "关联入库单号" },
+    { key: "relatedNo", label: "关联单号" },
+    { key: "routeProgress", label: "流转结果" },
+    { key: "approvalProgress", label: "审核进度" },
+    { key: "status", label: "状态" },
+    { key: "totalQuantity", label: "总数量" },
+    { key: "totalAmount", label: "总金额" },
+    { key: "orderRemark", label: "单据备注" },
+    { key: "createTime", label: "创建时间" },
+    { key: "businessDate", label: "业务日期" },
+    { key: "subject", label: "主体信息" },
+  ],
+  lossOrder: [
+    { key: "orderNo", label: "单号" },
+    { key: "mode", label: "来源方式" },
+    { key: "lossNo", label: "报损单号" },
+    { key: "warehouseCode", label: "报损库房" },
+    { key: "lossPerson", label: "报损人" },
+    { key: "lossDate", label: "报损日期" },
+    { key: "reason", label: "报损原因" },
+    { key: "routeProgress", label: "流转结果" },
+    { key: "approvalProgress", label: "审核进度" },
+    { key: "status", label: "状态" },
+    { key: "totalQuantity", label: "总数量" },
+    { key: "totalAmount", label: "总金额" },
+    { key: "orderRemark", label: "单据备注" },
+    { key: "createTime", label: "创建时间" },
+    { key: "businessDate", label: "业务日期" },
+    { key: "subject", label: "主体信息" },
+  ],
+  overflowOrder: [
+    { key: "orderNo", label: "单号" },
+    { key: "mode", label: "来源方式" },
+    { key: "overflowNo", label: "报溢单号" },
+    { key: "warehouseCode", label: "报溢库房" },
+    { key: "overflowPerson", label: "报溢人" },
+    { key: "overflowDate", label: "报溢日期" },
+    { key: "reason", label: "报溢原因" },
+    { key: "routeProgress", label: "流转结果" },
+    { key: "approvalProgress", label: "审核进度" },
+    { key: "status", label: "状态" },
+    { key: "totalQuantity", label: "总数量" },
+    { key: "totalAmount", label: "总金额" },
+    { key: "orderRemark", label: "单据备注" },
+    { key: "createTime", label: "创建时间" },
+    { key: "businessDate", label: "业务日期" },
+    { key: "subject", label: "主体信息" },
+  ],
+};
+
+const templateOrderFields = computed(() => {
+  return businessTemplateOrderFields[currentModule.value] || [];
+});
+
+const standardTemplateDetailFields = [
+  { key: "materialCode", label: "物资编码" },
+  { key: "materialName", label: "明细物资" },
+  { key: "specification", label: "规格" },
+  { key: "unit", label: "单位" },
+  { key: "quantity", label: "数量" },
+  { key: "unitPrice", label: "单价" },
+  { key: "amount", label: "金额" },
+  { key: "remark", label: "明细备注" },
+];
+
+const inventoryTemplateDetailFields = [
+  ...standardTemplateDetailFields.slice(0, 7),
+  { key: "stockQuantity", label: "当前库存" },
+  standardTemplateDetailFields[7],
+];
+
+const stockCheckTemplateDetailFields = [
+  { key: "materialCode", label: "物资编码" },
+  { key: "materialName", label: "明细物资" },
+  { key: "specification", label: "规格" },
+  { key: "unit", label: "单位" },
+  { key: "bookQuantity", label: "账面数量" },
+  { key: "bookPrice", label: "账面单价" },
+  { key: "bookAmount", label: "账面金额" },
+  { key: "actualQuantity", label: "实盘数量" },
+  { key: "actualPrice", label: "实盘单价" },
+  { key: "actualAmount", label: "实盘金额" },
+  { key: "diffQuantity", label: "差异数量" },
+  { key: "diffAmount", label: "差异金额" },
+  { key: "result", label: "明细盘点结果" },
+  { key: "remark", label: "明细备注" },
+];
+
+const templateDetailFields = computed(() => {
+  if (currentModule.value === "stockCheck") return stockCheckTemplateDetailFields;
+  if (["returnOrder", "lossOrder", "overflowOrder"].includes(currentModule.value)) return inventoryTemplateDetailFields;
+  return standardTemplateDetailFields;
+});
+
+const templateFields = computed(() => {
+  const fields = [
+    ...templateOrderFields.value,
+    ...currentTableColumns.value
+      .filter((column) => column.key && column.key !== "actions")
+      .map((column) => ({ key: column.key, label: column.title })),
+    { key: "businessDate", label: "业务日期" },
+    { key: "relatedNo", label: "关联单号" },
+    { key: "subject", label: "主体信息" },
+    ...templateDetailFields.value,
+  ];
+  return fields.filter((field, index, source) => source.findIndex((item) => item.key === field.key) === index);
+});
+
+const selectedTemplateBlock = computed(() => templateDrawer.blocks.find((item) => item.id === templateDrawer.selectedBlockId) || null);
+
+const templatePreviewSource = computed(() => selectedOrderDetail.value || pagedOrders.value[0] || orders.value[0] || {});
+const templatePreviewLine = computed(() => templatePreviewSource.value?.lines?.[0] || {});
+const templateDetailFieldKeys = computed(() => new Set(templateDetailFields.value.map((field) => field.key)));
+
+function templatePreviewValue(block) {
+  const key = block.fieldKey || block.key;
+  if (key === "result") return checkResultLabel(templatePreviewLine.value?.result);
+  if (templateDetailFieldKeys.value.has(key)) return templatePreviewLine.value?.[key] ?? "-";
+  if (key === "orderRemark") return templatePreviewSource.value?.remark || "-";
+  return formatOrderCell(templatePreviewSource.value, { key, dataIndex: key });
+}
+
+const templatePreviewEntries = computed(() =>
+  templateDrawer.blocks.slice(0, 6).map((block) => ({
+    label: block.label,
+    value: templatePreviewValue(block),
+  }))
+);
+
 const pagedOrders = computed(() => {
   orderPagination.total = filteredOrders.value.length;
   const start = (orderPagination.current - 1) * orderPagination.pageSize;
@@ -1609,6 +2006,7 @@ function formatOrderCell(record, column) {
   if (column.key === "approvalProgress") return approvalProgressLabel(record);
   if (column.key === "relatedNo") return getRelatedOrderNo(record);
   if (column.key === "checkResult") return checkResultLabel(checkResultValue(record));
+  if (column.key === "orderRemark") return record.remark || "-";
   if (column.key === "createTime") return formatDateTime(record[column.dataIndex || column.key]);
   if (/time|date/i.test(String(column.key || ""))) return formatDate(record[column.dataIndex || column.key]);
   if (column.key === "differenceAmount") return record.differenceAmount ?? record.totalAmount ?? "-";
@@ -1880,27 +2278,216 @@ function setActionActor(value) {
 }
 
 function openTemplateDesigner() {
-  if (!currentTemplateConfig.value) return;
-  router.push({
-    path: "/reports/template-designer",
-    query: {
-      templateType: currentTemplateConfig.value.templateType,
-      sourceModule: currentModule.value,
-      sourceLabel: currentTemplateConfig.value.label,
-    },
-  });
+  openTemplateDrawer();
 }
 
 function openTemplateManager() {
+  openTemplateDrawer();
+}
+
+function resetTemplateDrawerState({ close = false } = {}) {
+  if (close) templateDrawer.visible = false;
+  templateDrawer.templateId = undefined;
+  templateDrawer.templateName = "";
+  templateDrawer.pageTitle = "";
+  templateDrawer.footerNote = "";
+  templateDrawer.templates = [];
+  templateDrawer.blocks = [];
+  templateDrawer.selectedBlockId = undefined;
+  templateDrawer.dragging = null;
+  templateDrawer.dropIndex = null;
+}
+
+async function openTemplateDrawer() {
   if (!currentTemplateConfig.value) return;
-  router.push({
-    path: "/reports/template-manager",
-    query: {
-      templateType: currentTemplateConfig.value.templateType,
-      sourceModule: currentModule.value,
-      sourceLabel: currentTemplateConfig.value.label,
+  resetTemplateDrawerState();
+  templateDrawer.visible = true;
+  templateDrawer.templateName = `${currentLabel.value || currentModule.value}-模板-${Date.now()}`;
+  templateDrawer.pageTitle = `${currentLabel.value || "业务作业"}打印模板`;
+  templateDrawer.footerNote = "请确认模板字段与当前业务规则保持一致。";
+  try {
+    const rows = await fetchBusinessPrintTemplates(currentModule.value);
+    templateDrawer.templates = rows.filter((item) => businessTemplateBelongsToCurrentModule(item));
+  } catch (err) {
+    templateDrawer.templates = [];
+    error.value = err.message || "模板加载失败";
+  }
+}
+
+function loadSelectedTemplate(templateId) {
+  const template = currentModuleTemplateRows.value.find((item) => String(item.id) === String(templateId));
+  if (!template || template.scope === "system") return;
+  const content = template.content || {};
+  const pageConfig = content.pageConfig || {};
+  const blocks = Array.isArray(content.layout?.table)
+    ? content.layout.table
+    : Array.isArray(content.blocks)
+      ? content.blocks
+      : [];
+
+  templateDrawer.templateId = template.id;
+  templateDrawer.templateName = template.templateName || template.name || "";
+  templateDrawer.pageTitle = pageConfig.pageTitle || content.pageTitle || templateDrawer.pageTitle;
+  templateDrawer.footerNote = pageConfig.footerNote || content.footerNote || templateDrawer.footerNote;
+  templateDrawer.blocks = blocks.map((item, index) => normalizeTemplateBlock(item, `${template.id}-${index + 1}`));
+  templateDrawer.selectedBlockId = templateDrawer.blocks[0]?.id;
+  templateDrawer.dragging = null;
+  templateDrawer.dropIndex = null;
+}
+
+function buildTemplateBlock(field) {
+  return {
+    id: `${field.key}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    key: `field:${field.key}`,
+    fieldKey: field.key,
+    label: field.label,
+    align: "left",
+    width: "auto",
+    fontSize: 14,
+    bold: false,
+  };
+}
+
+function normalizeTemplateBlock(item, fallbackId) {
+  const key = String(item.key || "");
+  const fieldKey = item.fieldKey || (key.startsWith("field:") ? key.slice(6) : key);
+  return {
+    id: item.id || fallbackId,
+    key: key.startsWith("field:") ? key : `field:${fieldKey}`,
+    fieldKey,
+    label: item.label || templateFields.value.find((field) => field.key === fieldKey)?.label || fieldKey,
+    align: item.align || "left",
+    width: item.width || "auto",
+    fontSize: Number(item.fontSize || 14),
+    bold: Boolean(item.bold),
+  };
+}
+
+function appendTemplateField(field) {
+  const block = buildTemplateBlock(field);
+  templateDrawer.blocks.push(block);
+  templateDrawer.selectedBlockId = block.id;
+}
+
+function removeTemplateField() {
+  if (!templateDrawer.selectedBlockId) return;
+  templateDrawer.blocks = templateDrawer.blocks.filter((item) => item.id !== templateDrawer.selectedBlockId);
+  templateDrawer.selectedBlockId = templateDrawer.blocks[0]?.id;
+}
+
+function handlePaletteDragStart(field) {
+  templateDrawer.dragging = { type: "palette", field };
+}
+
+function handleBlockDragStart(blockId) {
+  templateDrawer.dragging = { type: "block", blockId };
+  templateDrawer.selectedBlockId = blockId;
+}
+
+function setTemplateDropIndex(index) {
+  templateDrawer.dropIndex = index;
+}
+
+function clearTemplateDropIndex(index) {
+  if (templateDrawer.dropIndex === index) templateDrawer.dropIndex = null;
+}
+
+function clearTemplateDragState() {
+  templateDrawer.dragging = null;
+  templateDrawer.dropIndex = null;
+}
+
+function handleTemplateDrop(insertIndex) {
+  if (!templateDrawer.dragging) return;
+  if (templateDrawer.dragging.type === "palette") {
+    const block = buildTemplateBlock(templateDrawer.dragging.field);
+    templateDrawer.blocks.splice(insertIndex, 0, block);
+    templateDrawer.selectedBlockId = block.id;
+  }
+  if (templateDrawer.dragging.type === "block") {
+    const fromIndex = templateDrawer.blocks.findIndex((item) => item.id === templateDrawer.dragging.blockId);
+    if (fromIndex !== -1) {
+      const [block] = templateDrawer.blocks.splice(fromIndex, 1);
+      const nextIndex = fromIndex < insertIndex ? insertIndex - 1 : insertIndex;
+      templateDrawer.blocks.splice(nextIndex, 0, block);
+      templateDrawer.selectedBlockId = block.id;
+    }
+  }
+  clearTemplateDragState();
+}
+
+function templateAlignLabel(value) {
+  return templateAlignOptions.find((item) => item.value === value)?.label || value;
+}
+
+function previewTemplate() {
+  message.success(`模板画布已准备完成，当前共 ${templateDrawer.blocks.length} 个字段块。`);
+}
+
+function buildTemplatePayload() {
+  const tableBlocks = templateDrawer.blocks.map((item) => ({
+    key: item.key,
+    fieldKey: item.fieldKey,
+    label: item.label,
+    align: item.align,
+    width: item.width,
+    fontSize: item.fontSize,
+    bold: item.bold,
+  }));
+
+  return {
+    templateName: String(templateDrawer.templateName || "").trim(),
+    templateType: currentBusinessTemplateType.value,
+    createUser: currentUser.value?.username || "admin",
+    content: {
+      version: 2,
+      moduleKey: currentModule.value,
+      pageConfig: {
+        pageTitle: String(templateDrawer.pageTitle || "").trim(),
+        footerNote: String(templateDrawer.footerNote || "").trim(),
+      },
+      layout: {
+        header: [],
+        summary: [],
+        table: tableBlocks,
+        footer: [],
+      },
+      fields: templateFields.value,
     },
-  });
+  };
+}
+
+async function saveTemplate() {
+  try {
+    const payload = buildTemplatePayload();
+    if (!payload.templateName) throw new Error("请输入模板名称");
+    if (!payload.content.layout.table.length) throw new Error("请先拖入至少一个字段");
+    if (templateDrawer.templateId) {
+      await updateBusinessPrintTemplate(currentModule.value, templateDrawer.templateId, payload);
+    } else {
+      const created = await createBusinessPrintTemplate(currentModule.value, payload);
+      templateDrawer.templateId = created.id;
+    }
+    const rows = await fetchBusinessPrintTemplates(currentModule.value);
+    templateDrawer.templates = rows.filter((item) => businessTemplateBelongsToCurrentModule(item));
+    message.success("模板已保存");
+  } catch (err) {
+    error.value = err.message || "模板保存失败";
+  }
+}
+
+async function setTemplateDefault() {
+  try {
+    if (!templateDrawer.templateId) return;
+    const template = currentModuleTemplateRows.value.find((item) => String(item.id) === String(templateDrawer.templateId));
+    if (!template) throw new Error("请选择当前业务模块下的模板");
+    await setDefaultBusinessPrintTemplate(currentModule.value, templateDrawer.templateId);
+    const rows = await fetchBusinessPrintTemplates(currentModule.value);
+    templateDrawer.templates = rows.filter((item) => businessTemplateBelongsToCurrentModule(item));
+    message.success("已设为默认模板");
+  } catch (err) {
+    error.value = err.message || "设置默认模板失败";
+  }
 }
 
 function handleOrderTableChange(pagination) {
@@ -2007,6 +2594,7 @@ function handleWorkbenchModuleChange(moduleKey) {
   selectedOrderDetail.value = null;
   timelineData.value = null;
   resetUnifiedPrintDialog();
+  resetTemplateDrawerState({ close: true });
   const targetPath = moduleRouteMap[moduleKey];
   if (targetPath && route.path !== targetPath) {
     router.push(targetPath);
@@ -3081,9 +3669,14 @@ function openUnifiedPrintDialog(config) {
 }
 
 function buildBusinessPrintPayload() {
+  const templateType = currentBusinessTemplateType.value;
   if (selectedOrderDetail.value?.id) {
     return {
       ids: [selectedOrderDetail.value.id],
+      orderId: selectedOrderDetail.value.id,
+      templateType,
+      page: orderPagination.current,
+      pageSize: orderPagination.pageSize,
       scope: "selected",
     };
   }
@@ -3095,6 +3688,10 @@ function buildBusinessPrintPayload() {
 
   return {
     ids: orderIds,
+    orderIds,
+    templateType,
+    page: orderPagination.current,
+    pageSize: orderPagination.pageSize,
     scope: "currentPage",
   };
 }
@@ -3671,6 +4268,7 @@ watch(
   () => {
     syncRouteState();
     resetUnifiedPrintDialog();
+    resetTemplateDrawerState({ close: true });
     reloadCurrentView();
   }
 );

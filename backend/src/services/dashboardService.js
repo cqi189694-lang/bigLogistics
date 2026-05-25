@@ -318,16 +318,31 @@ async function getTrend(range, options = {}) {
   return { ...meta, points };
 }
 
-async function getLatestLogin(ipAddress) {
-  const latestLog = await SysOperationLog.findOne({ order: [["operate_time", "DESC"]] });
+async function getLatestLogin(ipAddress, currentUser = null) {
+  const username = currentUser?.username || "";
+  const latestLog = username
+    ? await SysOperationLog.findOne({
+        where: {
+          operate_user: username,
+          ip_address: { [Op.ne]: "scheduler" },
+        },
+        order: [["operate_time", "DESC"]],
+      })
+    : null;
   return {
-    userName: latestLog?.operate_user || "system",
-    ip: latestLog?.ip_address || ipAddress || "-",
+    userName: currentUser?.realName || currentUser?.username || latestLog?.operate_user || "system",
+    ip: ipAddress || "-",
     lastLogin: latestLog?.operate_time ? formatDateTime(latestLog.operate_time) : "-",
   };
 }
 
-export async function getDashboardOverview({ range = "day", startDate = "", endDate = "", ipAddress = "" } = {}) {
+export async function getDashboardOverview({
+  range = "day",
+  startDate = "",
+  endDate = "",
+  ipAddress = "",
+  currentUser = null,
+} = {}) {
   const now = new Date();
   const todayStart = startOfDay(now);
   const tomorrowStart = addDays(todayStart, 1);
@@ -392,7 +407,7 @@ export async function getDashboardOverview({ range = "day", startDate = "", endD
     countActive(SysOrg),
     countActive(SysRole),
     countByTime(SysOperationLog, "operate_time", todayStart, tomorrowStart, {}, false),
-    getLatestLogin(ipAddress),
+    getLatestLogin(ipAddress, currentUser),
     getTrend(range, { startDate, endDate }),
     getBusinessStatusTracking(),
   ]);

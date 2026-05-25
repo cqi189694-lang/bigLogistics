@@ -26,6 +26,15 @@ function mapRow(row) {
   };
 }
 
+function templateTypeWhere(scope, moduleKey, templateType) {
+  return {
+    scope,
+    module_key: moduleKey,
+    template_type: templateType || moduleKey,
+    delete_flag: 0,
+  };
+}
+
 export async function listGenericTemplates(scope, moduleKey) {
   const rows = await AppModuleTemplate.findAll({
     where: { scope, module_key: moduleKey, delete_flag: 0 },
@@ -50,7 +59,7 @@ export async function createGenericTemplate(scope, moduleKey, payload) {
   if (payload.isDefault) {
     await AppModuleTemplate.update(
       { is_default: 0, update_time: now() },
-      { where: { scope, module_key: moduleKey, id: { [Op.ne]: row.id }, delete_flag: 0 } }
+      { where: { ...templateTypeWhere(scope, moduleKey, payload.templateType), id: { [Op.ne]: row.id } } }
     );
   }
   return mapRow(row);
@@ -74,7 +83,7 @@ export async function updateGenericTemplate(scope, moduleKey, id, payload) {
   if (payload.isDefault === 1) {
     await AppModuleTemplate.update(
       { is_default: 0, update_time: now() },
-      { where: { scope, module_key: moduleKey, id: { [Op.ne]: row.id }, delete_flag: 0 } }
+      { where: { ...templateTypeWhere(scope, moduleKey, payload.templateType || row.template_type), id: { [Op.ne]: row.id } } }
     );
     await row.update({ is_default: 1, update_time: now() });
   }

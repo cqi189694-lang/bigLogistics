@@ -139,7 +139,7 @@ export function enrichRecord(moduleKey, item, supportState) {
         brand: raw.brand || "",
         categoryId: raw.category_id ?? null,
         categoryName: categoryNameById.get(Number(raw.category_id)) || "-",
-        referencePrice: raw.reference_price ?? 0,
+        referencePrice: raw.reference_price ?? null,
         manufacturerCode: raw.manufacturer_code || "",
         manufacturerName: enterpriseByCode.get(raw.manufacturer_code) || raw.manufacturer_code || "-",
         supplierCode: raw.supplier_code || "",
@@ -328,7 +328,9 @@ export function buildPayload(config, form) {
     }
     if (field.type === "number") {
       const normalizedNumber = normalizeNumberValue(value);
-      if (normalizedNumber !== undefined) {
+      if (config.moduleKey === "material-master" && field.key === "referencePrice") {
+        payload[field.key] = normalizedNumber ?? null;
+      } else if (normalizedNumber !== undefined) {
         payload[field.key] = normalizedNumber;
       }
       continue;

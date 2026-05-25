@@ -23,6 +23,7 @@ const EXACT_ERROR_MESSAGES = {
   "monthly record not found": "月结记录不存在",
   "monthly report file not found": "月结报表文件不存在",
   "authentication required": "请先登录后再操作",
+  "print failed": "浏览器打印窗口打开失败，请检查浏览器是否拦截打印或弹窗后重试",
 };
 
 const INCLUDE_ERROR_MESSAGES = [
@@ -39,6 +40,10 @@ const INCLUDE_ERROR_MESSAGES = [
   ["must be at most", "输入内容超过长度限制"],
   ["must be greater than 0", "数值必须大于 0"],
   ["must be a valid date", "日期格式不正确"],
+  ["does not support unified print preview yet", "当前模块暂未接入统一打印预览"],
+  ["unsupported print module", "当前模块暂不支持统一打印"],
+  ["print preview", "打印预览生成失败，请检查打印范围和模板配置"],
+  ["print module", "打印模块配置异常，请联系管理员检查模块标识"],
   ["unsupported", "当前操作暂不支持"],
   ["not allowed", "当前状态不允许执行该操作"],
   ["current status does not allow submit", "当前状态不允许提交"],
