@@ -1,6 +1,5 @@
 node_modules/
 dist/
-docs/
 coverage/
 
 .env
@@ -22,3 +21,4 @@ Thumbs.db
 
 .agents/
 .codex/
+docs/ 
